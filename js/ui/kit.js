@@ -125,7 +125,7 @@ export function actionHandlers(def, ctx, getState) {
     if (act === 'copy') { copyText(text); store.pushRecent(rec); }
     if (act === 'fav') toast(store.toggleFav(rec) ? 'Добавлено в избранное' : 'Убрано из избранного');
     if (act === 'prog') {
-      store.addBlock({ title: r.title || def.title, tag: r.tag || '', cat: def.cat, lines: r.code, profile: ctx.settings.profile });
+      store.addBlock({ title: r.title || def.title, tag: r.tag || '', cat: def.cat, lines: r.code, profile: ctx.settings.profile, ...(r.meta ? { meta: r.meta } : {}) });
       store.pushRecent(rec);
       toast('Блок добавлен в программу');
     }

@@ -2,7 +2,7 @@
 import { parseGcode } from './parse.js';
 import { dist } from '../core/geometry.js';
 
-const R = (id, title, level, items = []) => ({ id, title, level, items });
+const R = (id, title, level, items = [], extra = {}) => ({ id, title, level, items, ...extra });
 const fmt3 = (n) => (Math.round(n * 1000) / 1000).toString();
 
 function sample(a, b, n = 60) {
@@ -13,7 +13,7 @@ function sample(a, b, n = 60) {
 
 // Ø заготовки: из настроек/ввода, иначе — по X перед первым G71/G72 (грубая оценка сверху)
 export function guessStock(parsed) {
-  const c = parsed.cycles.find((k) => k.code === 'G71' || k.code === 'G72');
+  const c = parsed.cycles.find((k) => k.code === 'G71' || k.code === 'G72' || k.code === 'G73');
   if (!c) return null;
   for (let i = parsed.moves.length - 1; i >= 0; i--) {
     const m = parsed.moves[i];
@@ -78,7 +78,7 @@ export function runChecks(parsed, { stock = null, chuckZ = null, profile = parse
           }
         }
       }
-      res.push(R('g00', 'Подвод G00 вне заготовки', bad.length ? 'bad' : 'ok', bad));
+      res.push(R('g00', 'Подвод G00 вне заготовки', bad.length ? 'bad' : 'ok', bad, st.guessed ? { note: 'Ø взят из точки подвода' } : {}));
     } else res.push(R('g00', 'Подвод G00 вне заготовки', 'warn', [{ text: 'Ø заготовки не задан — проверка пропущена' }]));
     // граница патрона
     if (Number.isFinite(chuckZ)) {

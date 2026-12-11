@@ -14,10 +14,10 @@ const DEFAULTS = {
   rows: [
     { d: '20', z: '0', tag: 'C1' }, { d: '20', z: '-15', tag: '' }, { d: '30', z: '-15', tag: 'R0.5' }, { d: '30', z: '-40', tag: '' }, { d: '42', z: '-40', tag: '' },
   ],
-  cycle: 'G71', side: 'ext', dd: '1.5', e: '0.5', blank: '42', u: '0.4', w: '0.1', fr: '0.25', ff: '0.1', ns: '10', nf: '60', zApp: '2', comp: false, r: '0.8', tip: '3',
+  cycle: 'G71', side: 'ext', dd: '1.5', e: '0.5', blank: '42', blankLen: '', tool: '', u: '0.4', w: '0.1', fr: '0.25', ff: '0.1', ns: '10', nf: '60', zApp: '2', comp: false, r: '0.8', tip: '3',
 };
 const PARAMS = [
-  ['dd', 'Δd, на сторону'], ['e', 'Отвод e'], ['blank', 'Ø заготовки'], ['u', 'Припуск Δu (Ø)'], ['w', 'Припуск Δw'], ['zApp', 'Z подхода'],
+  ['dd', 'Δd, на сторону'], ['e', 'Отвод e'], ['blank', 'Ø заготовки'], ['blankLen', 'Длина заготовки'], ['tool', 'Инструмент T'], ['u', 'Припуск Δu (Ø)'], ['w', 'Припуск Δw'], ['zApp', 'Z подхода'],
   ['fr', 'F черновая'], ['ff', 'F чистовая'], ['ns', 'N начала'], ['nf', 'N конца'],
 ];
 
@@ -51,7 +51,9 @@ export function calcContour(v, s) {
     });
     out.code = g.lines;
     out.warn.push(...g.warn);
-    out.stock = { d: P('blank'), zFace: 0 };
+    const len = nn(P('blankLen')) && P('blankLen') > 0 ? P('blankLen') : null;
+    out.stock = { d: P('blank'), zFace: 0, ...(len ? { length: len } : {}) };
+    out.meta = { blank: P('blank'), blankLen: len, side: v.side, cycle: v.cycle, tool: v.tool || null };
     out.title = `Контур, ${rows.length} точек, ${v.cycle}`;
     out.tag = v.cycle;
     const minZ = Math.min(...rows.map((r) => r.z));

@@ -10,6 +10,13 @@ import * as store from '../store.js';
 
 const TAGCOL = { geo: '#6FB3FF', cyc: '#F5A524', mode: '#5FD08A', mac: '#B79CFF', set: '#5FD3D3' };
 
+// Ø и длина заготовки из метаданных блоков «В программу» (п. 12.2); null — метаданных нет, сработает оценка по точке подвода
+export function stockFromBlocks(blocks) {
+  const b = blocks.find((x) => x.meta && x.meta.side !== 'int' && x.meta.blank > 0);
+  if (!b) return null;
+  return { d: b.meta.blank, zFace: 0, ...(b.meta.blankLen > 0 ? { length: b.meta.blankLen } : {}), side: b.meta.side };
+}
+
 export function assemble(blocks, opts, s) {
   const lines = buildProgram(blocks, opts, s);
   const dup = duplicateN(lines);
@@ -57,7 +64,12 @@ export function render(root, ctx) {
     const parts = [];
     if (current.dup && current.dup.length) parts.push(`<div class="note bad"><b>Повторяются номера N: ${[...new Set(current.dup.map((d) => 'N' + d.n))].join(', ')}.</b> G70 P.. Q.. найдёт первый кадр с этим номером — программа пойдёт не по тому контуру. Номера в блоках пересчитываются сквозной нумерацией: проверьте посторонние блоки с собственными N.</div>`);
     if (!blocks.length) parts.push('<div class="note info">Блоков пока нет: нажмите «В программу» на экранах расчёта.</div>');
-    const a = analyze(current.lines.join('\n'), { profile: prof, holder: s.holder, chuckZ: s.chuckZ });
+    const stock = stockFromBlocks(blocks);
+    const a = analyze(current.lines.join('\n'), { profile: prof, holder: s.holder, chuckZ: s.chuckZ, chuckMargin: s.chuckMargin, compApp: s.compMode === 'app', stock });
+    if (prof === 'TF' && blocks.length) {
+      if (stock) parts.push(`<div class="note ok">Ø заготовки ${stock.d} взят из конструктора контура${stock.length ? ', длина ' + stock.length : ''}.</div>`);
+      else if (a.checks.some((c) => c.id === 'g00' && c.note)) parts.push('<div class="note warn">Ø взят из точки подвода: в блоках нет метаданных заготовки (добавьте контур заново кнопкой «В программу»).</div>');
+    }
     const lv = worst(a.checks);
     parts.push(`<div class="note ${lv === 'bad' ? 'bad' : lv === 'warn' ? 'warn' : 'ok'}"><div><b>${lv === 'bad' ? 'Автопроверки нашли ошибки' : lv === 'warn' ? 'Автопроверки: есть замечания' : 'Автопроверки пройдены'}</b>${a.checks.filter((c) => c.items.length).map((c) => `<div>${esc(c.title)}: ${c.items.map((i) => (i.line ? `стр. ${i.line} — ` : '') + esc(i.text)).join('; ')}</div>`).join('')}</div></div>`);
     return parts.join('');
