@@ -48,7 +48,7 @@ export function render(root, ctx) {
   }
   const text = saved.lines.join('\n');
   const stock = saved.stock || (profile === 'MF' ? null : null);
-  const an = analyze(text, { profile, holder: s.holder, stock, chuckZ: s.chuckZ, chuckMargin: s.chuckMargin, compApp: s.compMode === 'app', g71t2: !!s.g71t2Checked });
+  const an = analyze(text, { profile, holder: s.holder, stock, chuckZ: s.chuckZ, chuckMargin: s.chuckMargin, compApp: s.compMode === 'app', g71t2: !!s.g71t2Checked, tools: s.tools, holderW: Number(s.holderW) || 25 });
   const { parsed, checks } = an;
   const n = parsed.moves.length;
   let { view, paths } = bpView(an, st);
@@ -135,6 +135,8 @@ export function render(root, ctx) {
       else g += `<circle cx="${X(p)}" cy="${Y(p)}" r="${i === st.cur ? 4 : 3.5}" fill="${past ? '#ECEFF3' : '#5A626D'}"/>`;
       if (st.nums) g += `<text x="${+X(p) + 6}" y="${+Y(p) - 6}" fill="${i === st.cur ? '#FF7AB6' : past ? '#C7CED8' : '#8B95A3'}" font-size="11" font-weight="700" font-family="monospace">${i}</text>`;
     });
+    const gz = checks.find((c) => c.id === 'gouge');
+    if (gz && gz.hits && profile !== 'MF') for (const h of gz.hits) g += `<circle cx="${X({ x: h.z })}" cy="${Y({ y: h.r })}" r="3" fill="#FF5A5A" fill-opacity="0.85"/>`;
     const cm0 = parsed.moves[st.cur];
     if (cm0) {
       const p = view.pt(cm0.type === 'CYCLE' ? { ...cm0.to, z: cm0.rPlane ?? 0 } : cm0.to);

@@ -1,6 +1,8 @@
 // Автопроверки траектории и программы (раздел 10 и 11.3 ТЗ). Чистые функции.
 import { parseGcode } from './parse.js';
 import { dist } from '../core/geometry.js';
+import { expandProgram } from '../sim/expand.js';
+import { gougeFromProgram, toolFromLibrary } from '../sim/insert.js';
 
 const R = (id, title, level, items = [], extra = {}) => ({ id, title, level, items, ...extra });
 const fmt3 = (n) => (Math.round(n * 1000) / 1000).toString();
@@ -22,7 +24,7 @@ export function guessStock(parsed) {
   return null;
 }
 
-export function runChecks(parsed, { stock = null, chuckZ = null, chuckMargin = 3, compApp = false, g71t2 = false, profile = parsed.profile } = {}) {
+export function runChecks(parsed, { stock = null, chuckZ = null, chuckMargin = 3, compApp = false, g71t2 = false, profile = parsed.profile, tools = null, holderW = 25 } = {}) {
   const TF = profile !== 'MF';
   const res = [];
   const moves = parsed.moves;
@@ -124,6 +126,24 @@ export function runChecks(parsed, { stock = null, chuckZ = null, chuckMargin = 3
       if (b.moveIdx.some((i) => moves[i].type !== 'G00')) { cut = true; retracted = false; }
     }
     if (parsed.tools.length > 1) res.push(R('toolchg', 'Смена инструмента с отводом', tc.length ? 'warn' : 'ok', tc));
+    // п. 13.3: геометрический зарез пластиной и державкой по готовому контуру (G70); нужна библиотека инструментов с κr и углом пластины
+    if (tools && tools.length && parsed.cycles.some((c) => c.code === 'G70')) {
+      const exp = expandProgram(parsed, { stock });
+      const fm = exp.moves.find((m) => m.kind === 'finish' && m.type !== 'G00');
+      const tool = fm ? toolFromLibrary(tools, fm.tool) : null;
+      if (tool) {
+        const g = gougeFromProgram(exp, tool, { holderW });
+        const nOf = (line) => { const b = parsed.blocks.find((x) => x.line === line); return b && b.n !== undefined && b.n !== null ? 'N' + b.n : 'строке ' + line; };
+        const seen = new Set(), items = [];
+        for (const h of g.hits) {
+          if (seen.has(h.line)) continue;
+          seen.add(h.line);
+          const zs = g.hits.filter((x) => x.line === h.line).map((x) => x.z);
+          items.push({ line: h.line, text: `Зарез пластиной в кадре ${nOf(h.line)}, Z${fmt3(Math.max(...zs))}…${fmt3(Math.min(...zs))}: ${h.part === 'holder' ? 'державка' : 'тело пластины'} (κr ${fmt3(tool.kr)}°, пластина ${fmt3(tool.ang)}°), глубина до ${fmt3(Math.max(...g.hits.filter((x) => x.line === h.line).map((x) => x.depth)))} мм`, marks: g.hits.filter((x) => x.line === h.line).map((x) => ({ z: x.z, r: x.r })) });
+        }
+        if (!g.skipped) res.push(R('gouge', 'Нет зареза пластиной и державкой', g.ok ? 'ok' : 'bad', items, { hits: g.hits }));
+      }
+    }
   } else {
     // MF
     const cyc = moves.filter((m) => m.type === 'CYCLE');
@@ -220,6 +240,6 @@ export function summarize(parsed, { rapid = 10000, maxRpm = 3000 } = {}) {
 export const analyze = (text, opts = {}) => {
   const profile = opts.profile || detectProfile(text);
   const parsed = parseGcode(text, { profile, holder: opts.holder || 'rear' });
-  const checks = runChecks(parsed, { stock: opts.stock || null, chuckZ: opts.chuckZ ?? null, chuckMargin: opts.chuckMargin ?? 3, compApp: !!opts.compApp, g71t2: !!opts.g71t2, profile });
+  const checks = runChecks(parsed, { stock: opts.stock || null, chuckZ: opts.chuckZ ?? null, chuckMargin: opts.chuckMargin ?? 3, compApp: !!opts.compApp, g71t2: !!opts.g71t2, profile, tools: opts.tools || null, holderW: opts.holderW > 0 ? opts.holderW : 25 });
   return { profile, parsed, checks, summary: summarize(parsed) };
 };
