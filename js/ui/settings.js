@@ -27,6 +27,9 @@ export function render(root, ctx) {
     </div></section>
     <section><h2 class="h2">Симуляция</h2><div class="grp">
       ${item('Симуляция сверена со стойкой', 'Порядок отводов и подходов между проходами G71/G73 взят из описания цикла, а не со станка. Включайте, только когда сравнили графику стойки на одной детали', `<button type="button" class="tg ${s.simVerified ? 'on' : ''}" data-tog="simVerified">${s.simVerified ? 'Да' : 'Нет'}</button>`)}
+      ${item('Ускоренная подача X, мм/мин', 'По диаметру, как в программе. Пусто — G00 не учитывается во времени', numInput('rapidX', s.rapidX ?? ''))}
+      ${item('Ускоренная подача Z, мм/мин', 'Пусто — G00 не учитывается во времени', numInput('rapidZ', s.rapidZ ?? ''))}
+      ${item('Шаг растра заготовки, мм', 'Меньше — точнее остаток и дольше расчёт; по умолчанию 0.05', numInput('simStep', s.simStep, 90))}
     </div></section>
     <section><h2 class="h2">Вывод G-кода</h2><div class="grp">
       ${item('Знаков после точки', 'X25.123 · хвостовые нули убираются', seg('decimals', [['2', '2'], ['3', '3'], ['4', '4']], String(s.decimals)))}
@@ -81,7 +84,7 @@ export function render(root, ctx) {
     const n = e.target.dataset && e.target.dataset.num;
     if (n) {
       const v = parseNum(e.target.value);
-      store.setSettings({ [n]: Number.isFinite(v) ? v : (n === 'chuckZ' ? null : s[n]) });
+      store.setSettings({ [n]: Number.isFinite(v) ? v : (['chuckZ', 'rapidX', 'rapidZ'].includes(n) ? null : s[n]) });
       toast('Сохранено');
     }
     if (e.target.id === 'imp' && e.target.files[0]) {
