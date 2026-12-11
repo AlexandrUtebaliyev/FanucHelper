@@ -108,7 +108,9 @@ export function numberProgram(parts, { numbering = false, step = 10 } = {}) {
       return `N${num} ${l}`;
     });
     b.cont.forEach((c, k) => {
-      const end = k + 1 < b.cont.length ? b.cont[k + 1].cycle : b.lines.length;
+      // область подстановки — до следующего контура с теми же P/Q; G70 может стоять после других контуров блока
+      const same = b.cont.find((x, j) => j > k && x.p === c.p && x.q === c.q);
+      const end = same ? same.cycle : b.lines.length;
       for (let i = c.cycle; i < end; i++) {
         if (!CYC_RE.test(b.lines[i])) continue;
         const ws = b.lines[i].split(' ');

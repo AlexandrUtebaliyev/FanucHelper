@@ -1,10 +1,15 @@
 // Конструктор контура → G71 / G70 / G72 / G73 (п. 3.6)
-import { topHtml, navHtml, codeSection, resultsHtml, actionHandlers, segHtml, parseValues, nn } from './kit.js';
+import { topHtml, navHtml, codeSection, resultsHtml, actionHandlers, segHtml, parseValues, nn, toast } from './kit.js';
 import { esc } from './highlight.js';
 import { parseNum, fmt } from '../gcode/format.js';
-import { roughingLines } from '../gcode/cycles.js';
+import { roughingLines, envelopeLines, TEST_G71_II } from '../gcode/cycles.js';
+import { splitEnvelope } from '../core/envelope.js';
+import { parseGcode } from '../gcode/parse.js';
+import { expandProgram } from '../sim/expand.js';
+import { simulate } from '../sim/stock.js';
+import { summarize } from '../sim/summary.js';
 import { buildContour, checkMonotonic, reverseSegs } from '../core/contour.js';
-import { longCylinder, estimateSplit } from '../core/g73hint.js';
+import { longCylinder } from '../core/g73hint.js';
 import { tagParts, tagFrom, KINDS, expandRows, mismatchedArcs, maxDescentAngle, insertCheck } from '../core/sphere.js';
 import { compensateContour } from '../core/noseRadius.js';
 import { profileSketch } from './sketch.js';
@@ -24,7 +29,9 @@ const PARAMS = [
   ['fr', 'F черновая'], ['ff', 'F чистовая'],
 ];
 
-export const cycleChip = (c) => (c === 'G73' ? 'G73' : c + ' · тип I');
+export const CYCLES = [['G71', 'G71'], ['G71II', 'G71 тип II'], ['G72', 'G72 (торец)'], ['G73', 'G73'], ['ENV', 'Огибающая + G73']];
+export const cycleChip = (c) => (c === 'G71II' ? 'G71 · тип II' : c === 'ENV' ? 'G71 + G73' : c === 'G73' ? 'G73' : c + ' · тип I');
+const VARIANT_TITLE = { G73: 'G73 по всему контуру', G71: 'G71 тип I', G71II: 'G71 тип II', ENV: 'Огибающая G71 + G73 по карману' };
 
 export function calcContour(v, s) {
   const out = { warn: [], ok: [], bad: [], badRows: [] };
@@ -39,8 +46,9 @@ export function calcContour(v, s) {
   const P = (k) => parseNum(v[k]);
   const built = buildContour(rows, { holder: s.holder, side: v.side });
   if (built.errors.length) { out.err = built.errors[0]; return out; }
-  let cycle = v.cycle;
-  if (ex.sphere && cycle !== 'G73') { cycle = 'G73'; out.warn.push('Сфера: за экватором профиль не монотонный, цикл автоматически переключён на G73.'); }
+  const key = v.cycle;
+  const type2 = key === 'G71II';
+  const cycle = type2 ? 'G71' : key === 'ENV' ? 'G73' : key;
   const mism = mismatchedArcs(built.segs);
   for (const m of mism) {
     const a = ex.map[built.segs[m.i].row], b = ex.map[built.segs[m.j].row];
@@ -50,10 +58,18 @@ export function calcContour(v, s) {
   out.badRows = [...new Set(out.badRows)];
   const stockR = nn(P('blank')) ? P('blank') / 2 : null;
   out.sketch = profileSketch(built.segs, { stockR, pts: rows.map((r) => ({ x: r.z, y: r.d / 2 })) });
-  const mono = checkMonotonic(cycle === 'G72' ? reverseSegs(built.segs) : built.segs, { mode: cycle === 'G72' ? 'G72' : 'G71', side: v.side });
-  if (cycle !== 'G73') {
-    if (mono.ok) out.ok.push(`Профиль монотонный — подходит для ${cycle} тип I`);
-    else out.warn.push(`${mono.issues[0].text}. Выберите G73 — для карманов G71/G72 не подходят.`);
+  if (type2) {
+    const m2 = checkMonotonic(built.segs, { mode: 'G71II', side: v.side });
+    if (!m2.ok) { out.err = 'G71 тип II: контур должен идти только к патрону по Z, а на участке ' + (m2.issues[0].index + 1) + ' Z возвращается назад. Выберите G73'; return out; }
+    out.ok.push('Контур монотонен по Z — подходит для G71 тип II');
+  } else if (key === 'G71' || key === 'G72') {
+    const mono = checkMonotonic(key === 'G72' ? reverseSegs(built.segs) : built.segs, { mode: key, side: v.side });
+    if (mono.ok) out.ok.push(`Профиль монотонный — подходит для ${key} тип I`);
+    else {
+      if (key === 'G71' && v.side !== 'int') { out.suggest = ['G71II', 'ENV']; out.err = `${mono.issues[0].text}. Для G71 тип I такой контур не подходит: выберите «Тип II» или «Огибающая + G73» (или G73).`; }
+      else out.err = `${mono.issues[0].text}. Для такого профиля G71/G72 не подходят — выберите G73`;
+      return out;
+    }
   }
   let transform = null;
   const appComp = s.compMode === 'app';
@@ -68,10 +84,15 @@ export function calcContour(v, s) {
     out.warn.push(`Ручная компенсация r${fmt(r, 2)} T${v.tip} включена: в G70/G71 идут координаты воображаемой вершины. G41/G42 не использовать.`);
   }
   try {
-    const g = roughingLines({
-      gsys: s.gsys, dec: s.decimals, holder: s.holder, rows, cycle, side: v.side, dd: P('dd'), e: P('e'), u: P('u'), w: P('w'),
+    const common = {
+      gsys: s.gsys, dec: s.decimals, holder: s.holder, rows, side: v.side, dd: P('dd'), e: P('e'), u: P('u'), w: P('w'),
       fRough: P('fr'), fFinish: P('ff'), blank: P('blank'), ns: 10, nf: 60, zApproach: nn(P('zApp')) ? P('zApp') : 2, transform, compG: cncComp,
-    });
+    };
+    const gen = (k) => {
+      if (k === 'ENV') { if (transform) throw new Error('Огибающая + G73 не работает с ручной компенсацией r — включите G41/G42 на стойке'); return envelopeLines(common); }
+      return roughingLines({ ...common, cycle: k === 'G71II' ? 'G71' : k, type2: k === 'G71II' });
+    };
+    const g = gen(key);
     out.code = g.lines;
     out.warn.push(...g.warn);
     if (cncComp) {
@@ -83,13 +104,34 @@ export function calcContour(v, s) {
     out.meta = { blank: P('blank'), blankLen: len, side: v.side, cycle, tool: v.tool || null };
     out.title = `Контур, ${rows.length} точек, ${cycle}`;
     out.tag = cycle;
-    const cyl = cycle === 'G73' && v.side !== 'int' ? longCylinder(built.segs) : null;
-    if (cyl && P('blank') > cyl.d && P('dd') > 0) {
-      const minD = Math.min(...rows.map((r) => r.d));
-      const est = estimateSplit({ segs: built.segs, cyl, blank: P('blank'), minD, u: P('u'), dd: P('dd'), f: P('fr'), rpm: 1000 });
-      const can = cyl.d >= Math.max(...rows.map((r) => r.d)) - 1e-9;
-      const mn = (x) => (x == null ? '—' : fmt(x, 1));
-      out.warn.push(`G73 повторит профиль эквидистантами, много проходов пойдёт по воздуху (цилиндр Ø${fmt(cyl.d, 3)} на ${fmt(cyl.len, 1)} мм). Быстрее сначала проточить цилиндр G71/G90, а G73 оставить для участка с карманом. Оценка при S1000: G73 по всему контуру — ${est.g73.passes} проходов, путь ${fmt(est.g73.path, 0)} мм, ≈ ${mn(est.g73.min)} мин; G71 по цилиндру (${est.split.passes71} пр.) + G73 до цилиндра (${est.split.passes73} пр.), путь ${fmt(est.split.path, 0)} мм, ≈ ${mn(est.split.min)} мин.${can ? '' : ' Цилиндр не самый большой по Ø — разбейте вручную.'}`);
+    if (type2) {
+      out.type2 = true;
+      out.warn.push('G71 тип II: на типе II припуск по Z может зарезать стенку кармана — сверить с руководством 0i-TF. Δw по умолчанию 0.');
+      if (!s.g71t2Checked) { out.warn.push('Тип II может отсутствовать на стойке: проверьте тестовой программой (кнопка «Копировать тест»). Прошла с проходами в карман — тип II есть; авария про немонотонный профиль (PS0064) — нет. После проверки включите флаг в настройках.'); out.testProgram = TEST_G71_II; }
+    }
+    const cyl = key === 'G73' && v.side !== 'int' ? longCylinder(built.segs) : null;
+    if (cyl && P('blank') > cyl.d && P('dd') > 0) out.warn.push(`G73 повторит профиль эквидистантами, много проходов пойдёт по воздуху (цилиндр Ø${fmt(cyl.d, 3)} на ${fmt(cyl.len, 1)} мм). Быстрее сначала проточить цилиндр G71/G90, а G73 оставить для участка с карманом — сравнение вариантов ниже.`);
+    if (['G73', 'G71II', 'ENV'].includes(key) && v.side !== 'int') {
+      const sp = splitEnvelope(built.segs);
+      const zMono = checkMonotonic(built.segs, { mode: 'G71II' }).ok, iMono = checkMonotonic(built.segs, { mode: 'G71' }).ok;
+      const worth = sp.pockets.length > 0 || (cyl && P('blank') > cyl.d);
+      if (worth) {
+        const variants = ['G73'];
+        if (sp.pockets.length) { if (zMono) variants.push('G71II'); if (sp.pockets.length === 1) variants.push('ENV'); } else if (iMono) variants.push('G71');
+        const minZ0 = Math.min(...rows.map((r) => r.z));
+        const stockLen = len || Math.max(1, -minZ0 + 1);
+        out.compare = [];
+        for (const k of variants) {
+          try {
+            const code = k === key ? g.lines : gen(k).lines;
+            const exp = expandProgram(parseGcode(['G97 S1000', ...code].join('\n')), { stock: { d: P('blank') } });
+            const sim = simulate(exp, { stock: { d: P('blank'), length: stockLen, zFace: 0 }, step: 0.1 });
+            const sm = summarize(sim, exp, {});
+            out.compare.push({ id: k, title: VARIANT_TITLE[k], passes: sm.passes, path: sm.len, sec: sm.workSec, airPct: sm.airPathPct, current: k === key });
+          } catch { /* вариант недоступен для этого контура */ }
+        }
+        if (out.compare.length < 2) delete out.compare;
+      }
     }
     const lib2 = (s.tools || []).find((t) => v.tool && String(t.t) === String(v.tool));
     const maxA = maxDescentAngle(built.segs);
@@ -148,12 +190,26 @@ export function render(root, ctx) {
   const changed = () => { save(); drawTable(); drawResult(); };
   const drawParams = () => {
     $('#pr').innerHTML = `<div style="display:flex;flex-direction:column;gap:12px">
-      ${segHtml({ k: 'cycle', options: [['G71', 'G71'], ['G72', 'G72 (торец)'], ['G73', 'G73']] }, v)}
+      ${segHtml({ k: 'cycle', options: CYCLES }, v)}
       ${segHtml({ k: 'side', options: [['ext', 'Наружный'], ['int', 'Внутренний']] }, v)}
       <div class="mini">${PARAMS.map(([k, l]) => `<label>${l}<input data-p="${k}" inputmode="decimal" value="${esc(v[k])}"></label>`).join('')}</div>
       <div class="hint">N начала и конца контура (P/Q) назначаются автоматически при сквозной нумерации программы.</div>
       <div><button type="button" class="tg ${s.compMode === 'app' ? 'on' : ''}" data-comp>Пересчёт r в приложении (п. 3.4) вместо G41/G42 на стойке</button></div>
       ${s.compMode === 'app' ? `<div class="mini" style="grid-template-columns:repeat(2,minmax(0,1fr))"><label>Радиус r<input data-p="r" inputmode="decimal" value="${esc(v.r)}"></label><label>Вершина T<input data-p="tip" inputmode="numeric" value="${esc(v.tip)}"></label></div>` : ''}</div>`;
+  };
+  const extraHtml = (x) => {
+    let h = '';
+    if (x.suggest) h += `<div class="card pad"><div style="font-size:13px;margin-bottom:8px">Контур с карманом. Что выбрать:</div><div class="btns">${x.suggest.map((k) => `<button type="button" class="btn sm pri" data-var="${k}">${k === 'G71II' ? 'Тип II' : 'Огибающая + G73'}</button>`).join('')}</div></div>`;
+    if (x.compare) h += `<section class="card pad"><div style="font-size:13px;margin-bottom:6px"><b>Сравнение вариантов</b> (при S1000, F черновая)</div><table class="tbl"><thead><tr><th>Вариант</th><th>Проходов</th><th>Путь, мм</th><th>Время, мин</th><th>Воздух</th><th></th></tr></thead><tbody>${x.compare.map((c) => `<tr><td>${esc(c.title)}</td><td>${c.passes}</td><td>${fmt(c.path, 0)}</td><td>${fmt(c.sec / 60, 1)}</td><td>${fmt(c.airPct, 0)} %</td><td>${c.current ? 'выбран' : `<button type="button" class="btn sm" data-var="${c.id}">Взять</button>`}</td></tr>`).join('')}</tbody></table></section>`;
+    if (x.testProgram) h += '<div class="card pad"><div style="font-size:13px;margin-bottom:8px">Тест типа II на стойке: прошла с проходами в карман — тип II есть; авария PS0064 — нет.</div><button type="button" class="btn sm" data-copytest>Копировать тест</button></div>';
+    return h;
+  };
+  const setCycle = (k) => {
+    if (k === 'G71II' && v.cycle !== 'G71II') v.w = '0';
+    v.cycle = k;
+    const chip = root.querySelector('.top .chip');
+    if (chip) chip.textContent = cycleChip(k);
+    save(); drawParams(); drawResult();
   };
   const drawResult = () => {
     try { r = calcContour(v, s); } catch (e) { r = { err: e.message }; }
@@ -161,7 +217,7 @@ export function render(root, ctx) {
     const ti = root.querySelector('[data-p="tool"]');
     if (ti) { ti.style.background = r.needTool ? '#4A3A0F' : ''; ti.style.outline = r.needTool ? '1px solid #F5A524' : ''; }
     $('#sk').innerHTML = r.sketch ? `<div class="card sketch">${r.sketch}</div>` : '';
-    $('#rs').innerHTML = resultsHtml(r) + (r.fixRows ? '<button type="button" class="btn" data-fix style="color:#FF8A8A">Удалить строки</button>' : '') + (r.err ? '' : codeSection(r.code));
+    $('#rs').innerHTML = resultsHtml(r) + extraHtml(r) + (r.fixRows ? '<button type="button" class="btn" data-fix style="color:#FF8A8A">Удалить строки</button>' : '') + (r.err ? '' : codeSection(r.code));
   };
   const act = actionHandlers(DEF, ctx, () => ({ r, v }));
   root.addEventListener('input', (e) => {
@@ -178,9 +234,12 @@ export function render(root, ctx) {
   // текущая ячейка — сюда экран «Допуски ISO» подставляет размер кнопкой «В контур»
   root.addEventListener('focusin', (e) => { const t = e.target; if (t.dataset && t.dataset.r !== undefined) store.save('cell', { r: +t.dataset.r, c: t.dataset.c }); });
   root.addEventListener('click', (e) => {
-    const b = e.target.closest('[data-seg],[data-add],[data-addsph],[data-row],[data-undo],[data-fix],[data-comp],[data-act]');
+    const b = e.target.closest('[data-seg],[data-add],[data-addsph],[data-row],[data-undo],[data-fix],[data-var],[data-copytest],[data-comp],[data-act]');
     if (!b) return;
-    if (b.dataset.seg) { v[b.dataset.seg] = b.dataset.v; if (b.dataset.seg === 'cycle') { const c = root.querySelector('.top .chip'); if (c) c.textContent = cycleChip(v.cycle); } save(); drawParams(); drawResult(); }
+    if (b.dataset.seg === 'cycle') setCycle(b.dataset.v);
+    else if (b.dataset.var) setCycle(b.dataset.var);
+    else if (b.dataset.copytest !== undefined) { try { navigator.clipboard.writeText(r.testProgram || ''); toast('Тест скопирован'); } catch { toast('Не удалось скопировать'); } }
+    else if (b.dataset.seg) { v[b.dataset.seg] = b.dataset.v; save(); drawParams(); drawResult(); }
     else if (b.dataset.add !== undefined) { const last = v.rows[v.rows.length - 1]; v.rows.push({ d: last ? last.d : '', z: last ? last.z : '', tag: '' }); save(); drawTable(); drawResult(); }
     else if (b.dataset.addsph !== undefined) { v.rows.push({ kind: 'sphere', D: '30', z: '0', dn: '20', rr: '10' }); save(); drawTable(); drawResult(); }
     else if (b.dataset.row) {

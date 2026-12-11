@@ -97,6 +97,7 @@ export function checkMonotonic(segs, { mode = 'G71', side = 'ext' } = {}) {
       const dz = pts[k].x - pts[k - 1].x, dr = pts[k].y - pts[k - 1].y;
       let bad = false;
       if (mode === 'G72') bad = dz < -tol || (side === 'int' ? dr < -tol : dr > tol);
+      else if (mode === 'G71II') bad = dz > tol; // тип II: только к патрону по Z, радиус свободный
       else bad = dz > tol || (side === 'int' ? dr > tol : dr < -tol);
       if (bad) { issues.push({ index: i, text: `Участок ${i + 1}: профиль возвращается (карман или подрез)` }); break; }
     }
@@ -105,7 +106,7 @@ export function checkMonotonic(segs, { mode = 'G71', side = 'ext' } = {}) {
 }
 
 // Блоки контура. Первый блок G71 — только X, G72 — только Z. N только на первом и последнем блоке.
-export function contourBlocks(segs, { dec = 3, holder = 'rear', mode = 'G71', ns = 10, nf = 60, fFinish, startX, startZ }) {
+export function contourBlocks(segs, { dec = 3, holder = 'rear', mode = 'G71', ns = 10, nf = 60, fFinish, startX, startZ, type2 = false }) {
   const seq = mode === 'G72' ? reverseSegs(segs) : segs;
   const p0 = seq[0].p;
   const lines = [];
@@ -113,6 +114,10 @@ export function contourBlocks(segs, { dec = 3, holder = 'rear', mode = 'G71', ns
   if (mode === 'G72') {
     lines.push(join('N' + ns, 'G00', word('Z', p0.x, dec)));
     cur = { x: p0.x, y: startX / 2 };
+  } else if (type2) {
+    // тип II: первый кадр с X и Z — стойка включает обработку карманов
+    lines.push(join('N' + ns, 'G00', word('X', p0.y * 2, dec), word('Z', p0.x, dec)));
+    cur = { x: p0.x, y: p0.y };
   } else {
     lines.push(join('N' + ns, 'G00', word('X', p0.y * 2, dec)));
     cur = { x: startZ, y: p0.y };
@@ -135,7 +140,9 @@ export function contourBlocks(segs, { dec = 3, holder = 'rear', mode = 'G71', ns
     if (s.type === 'line') emitLine(s.q);
     else {
       const R = dist(s.c, s.p);
-      lines.push(join(arcCode(s.ccw, holder), word('X', s.q.y * 2, dec), word('Z', s.q.x, dec), word('R', R, dec)));
+      const fw = !fDone && Number.isFinite(fFinish) ? [word('F', fFinish, dec)] : [];
+      if (fw.length) fDone = true;
+      lines.push(join(arcCode(s.ccw, holder), word('X', s.q.y * 2, dec), word('Z', s.q.x, dec), word('R', R, dec), ...fw));
       modal = arcCode(s.ccw, holder);
       cur = s.q;
     }

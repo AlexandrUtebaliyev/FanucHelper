@@ -1,7 +1,7 @@
 // v0.2.2: п. 12.6 — подсказка по G73 на длинном цилиндре
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { longCylinder, estimateSplit } from '../js/core/g73hint.js';
+import { longCylinder } from '../js/core/g73hint.js';
 import { buildContour } from '../js/core/contour.js';
 import { calcContour } from '../js/ui/contour.js';
 
@@ -23,28 +23,22 @@ test('12.6: короткие участки не считаются', () => {
   const rows = [{ d: 20, z: 0, tag: '' }, { d: 20, z: -15, tag: '' }, { d: 30, z: -15, tag: '' }, { d: 30, z: -25, tag: '' }].map((r) => ({ ...r, tag: '' }));
   assert.equal(longCylinder(buildContour(rows).segs), null);
 });
-test('12.6: оценка — с разбивкой путь и время меньше', () => {
-  const segs = buildContour(num(ROWS)).segs;
-  const cyl = longCylinder(segs);
-  const e = estimateSplit({ segs, cyl, blank: 45, minD: 0, u: 0.4, dd: 1.5, f: 0.25, rpm: 1000 });
-  assert.ok(e.split.path < e.g73.path);
-  assert.ok(e.split.min < e.g73.min);
-  assert.ok(e.g73.passes >= e.split.passes73);
-});
-test('12.6: экран G73 — подсказка с оценкой пути и времени до и после разбивки', () => {
+test('12.6: экран G73 — подсказка и сравнение вариантов с путём, временем и долей воздуха (п. 7 правок)', () => {
   const c = calcContour(V(), S);
   assert.ok(!c.err, c.err);
   const w = c.warn.find((x) => /G73 повторит профиль/.test(x));
-  assert.ok(w && /по воздуху/.test(w) && /G71.G90/.test(w) && /мин/.test(w));
+  assert.ok(w && /по воздуху/.test(w) && /G71.G90/.test(w));
+  assert.ok(c.compare.length >= 2 && c.compare.every((x) => x.sec > 0 && x.path > 0));
 });
 test('12.6: G71 или короткий цилиндр — подсказки нет', () => {
   const rows = [{ d: '20', z: '0', tag: '' }, { d: '20', z: '-15', tag: '' }, { d: '30', z: '-15', tag: '' }, { d: '30', z: '-25', tag: '' }, { d: '42', z: '-25', tag: '' }];
   assert.ok(!calcContour(V(rows), S).warn.some((x) => /G73 повторит/.test(x)));
   assert.ok(!calcContour(V(ROWS, { cycle: 'G71' }), S).warn.some((x) => /G73 повторит/.test(x)));
 });
-test('12.6: цилиндр не самый большой Ø — подсказка с пометкой «разбейте вручную»', () => {
+test('12.6: цилиндр не самый большой Ø — подсказка есть, варианты сравниваются', () => {
   const rows = [{ d: '0', z: '0', tag: '' }, { d: '30', z: '-5', tag: '' }, { d: '30', z: '-10', tag: '' }, { d: '20', z: '-15', tag: '' }, { d: '20', z: '-80', tag: '' }];
   const c = calcContour(V(rows), S);
   assert.ok(!c.err, c.err);
-  assert.ok(c.warn.some((w) => /G73 повторит профиль/.test(w) && /вручную/.test(w)));
+  assert.ok(c.warn.some((w) => /G73 повторит профиль/.test(w)));
+  assert.ok(c.compare && c.compare.some((x) => x.id === 'G73'));
 });

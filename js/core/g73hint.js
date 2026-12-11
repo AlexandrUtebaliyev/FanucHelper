@@ -20,20 +20,3 @@ export function contourLength(segs) {
   }
   return L;
 }
-
-// Число проходов G73: (перепад радиусов + припуск) / Δd — как в roughingLines
-export const g73Passes = ({ blank, minD, u = 0, dd }) => Math.max(1, Math.ceil((Math.abs(blank - minD) / 2 + Math.abs(u) / 2) / dd));
-
-// Путь резания и время (мин) при подаче f мм/об и оборотах rpm.
-// Вариант с разбивкой: цилиндр точится G71 (проходы вдоль цилиндра), G73 остаётся только на участке до цилиндра.
-export function estimateSplit({ segs, cyl, blank, minD, u = 0, dd, f, rpm = 1000 }) {
-  const L = contourLength(segs);
-  const n73 = g73Passes({ blank, minD, u, dd });
-  const g73 = { passes: n73, path: n73 * L };
-  const n71 = Math.max(1, Math.ceil((blank - cyl.d) / 2 / dd));
-  const split = { passes71: n71, passes73: n73, path: n71 * cyl.len + n73 * Math.max(L - cyl.len, 0) };
-  const min = (path) => (f > 0 && rpm > 0 ? path / (f * rpm) : null);
-  g73.min = min(g73.path);
-  split.min = min(split.path);
-  return { g73, split, contourLen: L };
-}

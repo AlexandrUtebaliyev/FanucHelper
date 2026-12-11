@@ -40,12 +40,12 @@ test('12.4: сфера с неверным вводом даёт ошибку, �
   const c = calcContour(V([{ ...SPH, dn: '40' }, ...TAIL]), S);
   assert.ok(c.err);
 });
-test('12.4: контур с сферой автоматически идёт G73 с пояснением', () => {
+// правка п. 8 (PROMPT.md): цикл не переключается молча, на экране остаётся то, что выбрал пользователь
+test('12.4 / п.8: сфера на G71 тип I — цикл не подменяется на G73, а даёт ошибку и предложение', () => {
   const c = calcContour(V([SPH, ...TAIL], { cycle: 'G71' }), S);
-  assert.ok(!c.err, c.err);
-  assert.ok(c.code.some((l) => /^G73 U/.test(l)));
-  assert.ok(!c.code.some((l) => /^G71/.test(l)));
-  assert.ok(c.warn.some((w) => /G73/.test(w) && /сфер/i.test(w)));
+  assert.ok(c.err && !c.code);
+  assert.deepEqual(c.suggest, ['G71II', 'ENV']);
+  assert.ok(calcContour(V([SPH, ...TAIL], { cycle: 'G73' }), S).code.some((l) => /^G73 U/.test(l)));
 });
 test('12.4: expandRows подставляет сферу и сохраняет остальные строки', () => {
   const r = expandRows([SPH, ...TAIL], { num });

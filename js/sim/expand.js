@@ -59,6 +59,20 @@ function layerEnd(pts, r) {
   return pts[pts.length - 1].x;
 }
 
+// Интервалы Z, где вершина на радиусе r не врезается в профиль (радиус профиля ≤ r). Первый интервал начинается в zStart
+function layerIntervals(pts, r, zStart) {
+  const iv = [];
+  let open = pts[0].y <= r + EPS ? zStart : null;
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const a = pts[i], b = pts[i + 1];
+    const zc = Math.abs(b.y - a.y) < EPS ? a.x : a.x + ((r - a.y) / (b.y - a.y)) * (b.x - a.x);
+    if (open === null && a.y > r + EPS && b.y <= r + EPS) open = zc;
+    else if (open !== null && a.y <= r + EPS && b.y > r + EPS) { iv.push([open, zc]); open = null; }
+  }
+  if (open !== null) iv.push([open, pts[pts.length - 1].x]);
+  return iv.filter(([a, b]) => a - b > EPS);
+}
+
 export function passLength(p) {
   let L = 0;
   for (const m of p.moves) {
@@ -157,10 +171,17 @@ function expandG71(d, start, addPass, notes, stock) {
   let R0 = stock && stock.d ? stock.d / 2 : null;
   if (R0 === null) { R0 = start.x / 2; notes.push(`G71: Ø заготовки не задан, взят X точки старта цикла (Ø${start.x})`); }
   const mt = { ...metaOf(contour[0]), f: c.f };
+  // тип II: первый кадр контура содержит и X, и Z — слои заходят в карманы
+  const type2 = Math.abs(contour[0].to.z - contour[0].from.z) > EPS;
   let n = 0, prev = R0;
   for (let r = R0 - dd; prev > rMin + EPS; r -= dd) {
     if (r < rMin) r = rMin;
     n++;
+    if (type2) {
+      addPass('G71', 'rough', n, type2Layer(pts, r, e, start, mt), { x: 0, z: 0 }, c.line, { depth: prev - r, type2: true });
+      prev = r;
+      continue;
+    }
     const zEnd = layerEnd(pts, r);
     const x = 2 * r, xr = 2 * (r + e);
     const ms = [
@@ -176,4 +197,22 @@ function expandG71(d, start, addPass, notes, stock) {
   fin[0].from = clone(start);
   addPass('G71', 'rough', n + 1, fin, off, c.line, { contourPass: true });
   return start;
+}
+
+// Слой G71 тип II: проходы по всем интервалам, где вершина свободна; между ними — G00 над деталью (X точки старта)
+function type2Layer(pts, r, e, start, mt) {
+  const x = 2 * r, xr = 2 * (r + e), safe = start.x;
+  const ms = [];
+  let cur = { x: safe, z: start.z };
+  const rapid = (to, kind = 'rapid') => { if (Math.abs(to.x - cur.x) > EPS || Math.abs(to.z - cur.z) > EPS) { ms.push(mkMove('G00', cur, to, kind, mt)); cur = clone(to); } };
+  for (const [za, zb] of layerIntervals(pts, r, start.z)) {
+    rapid({ x: safe, z: cur.z });
+    rapid({ x: safe, z: za });
+    rapid({ x, z: za });
+    ms.push(mkMove('G01', cur, { x, z: zb }, 'rough', mt)); cur = { x, z: zb };
+    rapid({ x: xr, z: zb + e }, 'retract');
+  }
+  rapid({ x: safe, z: cur.z });
+  rapid({ x: safe, z: start.z });
+  return ms;
 }

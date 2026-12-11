@@ -22,7 +22,7 @@ export function guessStock(parsed) {
   return null;
 }
 
-export function runChecks(parsed, { stock = null, chuckZ = null, chuckMargin = 3, compApp = false, profile = parsed.profile } = {}) {
+export function runChecks(parsed, { stock = null, chuckZ = null, chuckMargin = 3, compApp = false, g71t2 = false, profile = parsed.profile } = {}) {
   const TF = profile !== 'MF';
   const res = [];
   const moves = parsed.moves;
@@ -100,7 +100,8 @@ export function runChecks(parsed, { stock = null, chuckZ = null, chuckMargin = 3
       const blk = parsed.blocks.find((b) => b.line > c.line && b.n === c.p);
       if (!blk) { first.push({ line: c.line, text: `Не найден кадр N${c.p} начала контура` }); continue; }
       const hasX = blk.words.some((w) => w.l === 'X' || w.l === 'U'), hasZ = blk.words.some((w) => w.l === 'Z' || w.l === 'W');
-      if (c.code === 'G71' && (!hasX || hasZ)) first.push({ line: blk.line, text: 'Первый кадр контура G71 должен содержать только X (без Z)' });
+      if (c.code === 'G71' && !hasX) first.push({ line: blk.line, text: 'Первый кадр контура G71 должен содержать X' });
+      else if (c.code === 'G71' && hasZ && !g71t2) first.push({ line: blk.line, text: 'Первый кадр G71 содержит Z — это тип II. Для типа I оставьте только X; для типа II проверьте стойку тестовой программой и включите флаг «G71 тип II проверен на станке» в настройках' });
       if (c.code === 'G72' && (!hasZ || hasX)) first.push({ line: blk.line, text: 'Первый кадр контура G72 должен содержать только Z (без X)' });
     }
     if (parsed.cycles.some((c) => c.code === 'G71' || c.code === 'G72')) res.push(R('g71first', 'Первый кадр контура G71/G72', first.length ? 'bad' : 'ok', first));
@@ -219,6 +220,6 @@ export function summarize(parsed, { rapid = 10000, maxRpm = 3000 } = {}) {
 export const analyze = (text, opts = {}) => {
   const profile = opts.profile || detectProfile(text);
   const parsed = parseGcode(text, { profile, holder: opts.holder || 'rear' });
-  const checks = runChecks(parsed, { stock: opts.stock || null, chuckZ: opts.chuckZ ?? null, chuckMargin: opts.chuckMargin ?? 3, compApp: !!opts.compApp, profile });
+  const checks = runChecks(parsed, { stock: opts.stock || null, chuckZ: opts.chuckZ ?? null, chuckMargin: opts.chuckMargin ?? 3, compApp: !!opts.compApp, g71t2: !!opts.g71t2, profile });
   return { profile, parsed, checks, summary: summarize(parsed) };
 };

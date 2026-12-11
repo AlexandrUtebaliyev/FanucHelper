@@ -62,6 +62,10 @@ export function g92Lines(o) {
 // ---------- G71 / G72 / G73 + G70 ----------
 import { buildContour, contourBlocks, checkMonotonic, reverseSegs } from '../core/contour.js';
 import { word as _w } from './format.js';
+import { splitEnvelope } from '../core/envelope.js';
+
+// Тестовая программа: проверка типа II на стойке (п. 6 правок)
+export const TEST_G71_II = ['O9990 (TEST G71 TYPE II)', 'G00 X30. Z2.', 'G71 U1. R0.5', 'G71 P10 Q50 U0. W0. F0.2', 'N10 G00 X20. Z0.', 'N20 G01 Z-10.', 'N30 X10. Z-15.', 'N40 X20. Z-20.', 'N50 Z-30.', 'M30'].join('\n');
 
 // rows — таблица контура; возвращает { lines, warn, segs } или бросает Error (код не выводится)
 export function roughingLines(o) {
@@ -80,7 +84,11 @@ export function roughingLines(o) {
   const minD = Math.min(...rows.map((r) => r.d));
   if (side === 'ext' && maxD > blank + 1e-9) warn.push(`Ø контура ${fmt(maxD, 3)} больше заготовки ${fmt(blank, 3)}`);
   if (side === 'int' && minD < blank - 1e-9) warn.push(`Ø контура ${fmt(minD, 3)} меньше отверстия ${fmt(blank, 3)}`);
-  if (cycle !== 'G73') {
+  const type2 = !!o.type2 && cycle === 'G71';
+  if (type2) {
+    const mono = checkMonotonic(segs, { mode: 'G71II', side: side === 'int' ? 'int' : 'ext' });
+    if (!mono.ok) throw new Error('G71 тип II: контур должен идти только к патрону по Z, а на участке ' + (mono.issues[0].index + 1) + ' Z возвращается назад. Выберите G73');
+  } else if (cycle !== 'G73') {
     const mono = checkMonotonic(cycle === 'G72' ? reverseSegs(segs) : segs, { mode: cycle, side: side === 'int' ? 'int' : 'ext' });
     if (!mono.ok) throw new Error(`${mono.issues[0].text}. Для такого профиля G71/G72 не подходят — выберите G73`);
   }
@@ -88,7 +96,7 @@ export function roughingLines(o) {
   const clear = Math.max(e, 1);
   const startX = side === 'int' ? blank - 2 * clear : blank + 2 * clear;
   const uVal = side === 'int' ? -Math.abs(u ?? 0) : Math.abs(u ?? 0);
-  const body = contourBlocks(finishSegs, { dec, holder, mode: cycle === 'G72' ? 'G72' : 'G71', ns, nf, fFinish, startX, startZ: zApproach });
+  const body = contourBlocks(finishSegs, { dec, holder, mode: cycle === 'G72' ? 'G72' : 'G71', ns, nf, fFinish, startX, startZ: zApproach, type2 });
   const lines = [join('G00', _w('X', startX, dec), _w('Z', zApproach, dec))];
   if (cycle === 'G71') {
     lines.push(join('G71', _w('U', dd, dec), _w('R', e, dec)));
@@ -152,4 +160,41 @@ export function g74Lines(o) {
     join('G74', word('Z', zEnd, dec), 'Q' + micro(peck), word('F', f, dec)),
     join('G00', word('Z', zStart, dec)),
   ];
+}
+
+// Огибающая G71 тип I + G73 по карману + два G70 (вместе они дают полный контур) — п. 7 правок.
+// Только наружные контуры. G73: Δi = (R верха кармана − R дна) + Δu/2, R = ⌈Δi/Δd⌉.
+export function envelopeLines(o) {
+  assertSystemA(o.gsys);
+  const dec = o.dec ?? 3;
+  const { rows, side = 'ext', holder = 'rear', dd, e, u, w, fRough, fFinish, blank, zApproach = 2 } = o;
+  if (side !== 'ext') throw new Error('Огибающая + G73 пока только для наружных контуров');
+  if (!(dd > 0) || !(e >= 0)) throw new Error('Задайте глубину прохода Δd > 0 и отвод e ≥ 0');
+  if (!(fRough > 0) || !(fFinish > 0)) throw new Error('Задайте подачи: черновую и чистовую');
+  if (!(blank > 0)) throw new Error('Задайте Ø заготовки');
+  const built = buildContour(rows, { holder, side });
+  if (built.errors.length) throw new Error(built.errors[0]);
+  const sp = splitEnvelope(built.segs);
+  if (!sp.pockets.length) throw new Error('В контуре нет карманов — огибающая не нужна, подойдёт обычный G71');
+  if (sp.pockets.length > 1) throw new Error('Карманов больше одного: огибающая + G73 пока работает с одним — разбейте контур вручную');
+  const pk = sp.pockets[0];
+  const clear = Math.max(e, 1), startX = blank + 2 * clear, uVal = Math.abs(u ?? 0);
+  const warn = [];
+  const di = pk.rTop - pk.rBottom + uVal / 2;
+  const passes = Math.max(1, Math.ceil(di / dd - 1e-9));
+  const common = { dec, holder, fFinish, startX, startZ: zApproach };
+  const lines = [join('G00', _w('X', startX, dec), _w('Z', zApproach, dec))];
+  lines.push(join('G71', _w('U', dd, dec), _w('R', e, dec)));
+  lines.push(join('G71', 'P10', 'Q20', _w('U', uVal, dec), _w('W', w ?? 0, dec), _w('F', fRough, dec)));
+  lines.push(...contourBlocks(sp.env, { ...common, ns: 10, nf: 20 }));
+  lines.push(join('G00', _w('X', startX, dec), _w('Z', zApproach, dec)));
+  lines.push(join('G73', _w('U', di, dec), _w('W', 0, dec), 'R' + passes));
+  lines.push(join('G73', 'P30', 'Q40', _w('U', uVal, dec), _w('W', w ?? 0, dec), _w('F', fRough, dec)));
+  lines.push(...contourBlocks(pk.segs, { ...common, ns: 30, nf: 40 }));
+  if (o.compG) lines.push(join('G00', o.compG, _w('X', startX, dec), _w('Z', zApproach, dec)));
+  lines.push(join('G70', 'P10', 'Q20', _w('F', fFinish, dec)));
+  lines.push(join('G70', 'P30', 'Q40', _w('F', fFinish, dec)));
+  if (o.compG) lines.push(join('G40', 'G00', _w('X', startX, dec)));
+  warn.push('Огибающая: G71 тип I проходит по профилю, где карман заменён прямой Ø' + fmt(pk.rTop * 2, 3) + ', G73 снимает только карман (Δi ' + fmt(di, 3) + ', ' + passes + ' пр.), два G70 вместе чистовые по полному контуру.');
+  return { lines, warn, segs: built.segs, startX, pocket: pk };
 }
