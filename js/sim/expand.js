@@ -18,14 +18,16 @@ function shifted(m, dx, dz) {
 const mkMove = (type, from, to, kind, ex) => ({ type, from: clone(from), to: clone(to), kind, ...ex });
 
 // Проход вдоль контура, смещённого на off; начало — из точки start, в конце отвод в start (сначала по X, затем по Z)
-function contourPass(moves, start, off, kind, ex = {}) {
+// meta — режим подачи/шпинделя для созданных ходов, f — подача цикла для черновых ходов
+const metaOf = (m) => ({ feedMode: m.feedMode, s: m.s, spindle: m.spindle, g50: m.g50, tool: m.tool, f: m.f });
+function contourPass(moves, start, off, kind, ex = {}, f) {
   const dx = 2 * off.x, dz = off.z;
   const out = [];
   moves.forEach((m, i) => {
     const s = shifted(m, dx, dz);
     if (i === 0) s.from = clone(start);
     s.kind = m.type === 'G00' ? 'rapid' : kind;
-    Object.assign(s, ex);
+    if (kind === 'rough' && f !== undefined && m.type !== 'G00') s.f = f;
     out.push(s);
   });
   const last = out.length ? out[out.length - 1].to : start;
@@ -115,7 +117,7 @@ export function expandProgram(parsed, { stock = null } = {}) {
           if (!cm.length) { notes.push(`G70: не найден контур P${c.p} Q${c.q} (строка ${c.line})`); continue; }
           const start = pos ? clone(pos) : clone(cm[0].from);
           cycId++;
-          addPass('G70', 'finish', 1, contourPass(cm, start, { x: 0, z: 0 }, 'finish'), { x: 0, z: 0 }, c.line);
+          addPass('G70', 'finish', 1, contourPass(cm, start, { x: 0, z: 0 }, 'finish', metaOf(cm[0])), { x: 0, z: 0 }, c.line);
           pos = start;
         }
       }
@@ -139,7 +141,7 @@ function expandG73(d, start, addPass, notes) {
   for (let k = 1; k <= n; k++) {
     const frac = n > 1 ? (n - k) / (n - 1) : 0;
     const off = { x: di * frac + (c.u ?? 0) / 2, z: dk * frac + (c.w ?? 0) };
-    addPass('G73', 'rough', k, contourPass(contour, start, off, 'rough'), off, c.line);
+    addPass('G73', 'rough', k, contourPass(contour, start, off, 'rough', metaOf(contour[0]), c.f), off, c.line);
   }
   return start;
 }
@@ -154,6 +156,7 @@ function expandG71(d, start, addPass, notes, stock) {
   const rMin = Math.min(...pts.map((q) => q.y));
   let R0 = stock && stock.d ? stock.d / 2 : null;
   if (R0 === null) { R0 = start.x / 2; notes.push(`G71: Ø заготовки не задан, взят X точки старта цикла (Ø${start.x})`); }
+  const mt = { ...metaOf(contour[0]), f: c.f };
   let n = 0, prev = R0;
   for (let r = R0 - dd; prev > rMin + EPS; r -= dd) {
     if (r < rMin) r = rMin;
@@ -161,15 +164,15 @@ function expandG71(d, start, addPass, notes, stock) {
     const zEnd = layerEnd(pts, r);
     const x = 2 * r, xr = 2 * (r + e);
     const ms = [
-      mkMove('G00', n === 1 ? start : { x: 2 * (prev + e), z: start.z }, { x, z: start.z }, 'rapid'),
-      mkMove('G01', { x, z: start.z }, { x, z: zEnd }, 'rough'),
-      mkMove('G00', { x, z: zEnd }, { x: xr, z: zEnd + e }, 'retract'),
-      mkMove('G00', { x: xr, z: zEnd + e }, { x: xr, z: start.z }, 'rapid'),
+      mkMove('G00', n === 1 ? start : { x: 2 * (prev + e), z: start.z }, { x, z: start.z }, 'rapid', mt),
+      mkMove('G01', { x, z: start.z }, { x, z: zEnd }, 'rough', mt),
+      mkMove('G00', { x, z: zEnd }, { x: xr, z: zEnd + e }, 'retract', mt),
+      mkMove('G00', { x: xr, z: zEnd + e }, { x: xr, z: start.z }, 'rapid', mt),
     ];
     addPass('G71', 'rough', n, ms, { x: 0, z: 0 }, c.line, { depth: prev - r });
     prev = r;
   }
-  const fin = contourPass(contour, start, off, 'rough');
+  const fin = contourPass(contour, start, off, 'rough', mt, c.f);
   fin[0].from = clone(start);
   addPass('G71', 'rough', n + 1, fin, off, c.line, { contourPass: true });
   return start;
