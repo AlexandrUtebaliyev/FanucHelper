@@ -25,6 +25,9 @@ export function render(root, ctx) {
       ${item('Предел оборотов', 'об/мин, для G50', numInput('spindleMax', s.spindleMax))}
       ${item('Точка привязки канавочного', 'G75: левая или правая кромка', seg('anchor', [['left', 'Левая'], ['right', 'Правая']], s.anchor))}
     </div></section>
+    <section><h2 class="h2">Симуляция</h2><div class="grp">
+      ${item('Симуляция сверена со стойкой', 'Порядок отводов и подходов между проходами G71/G73 взят из описания цикла, а не со станка. Включайте, только когда сравнили графику стойки на одной детали', `<button type="button" class="tg ${s.simVerified ? 'on' : ''}" data-tog="simVerified">${s.simVerified ? 'Да' : 'Нет'}</button>`)}
+    </div></section>
     <section><h2 class="h2">Вывод G-кода</h2><div class="grp">
       ${item('Знаков после точки', 'X25.123 · хвостовые нули убираются', seg('decimals', [['2', '2'], ['3', '3'], ['4', '4']], String(s.decimals)))}
       ${item('Номер программы', 'O-номер по умолчанию', numInput('progNo', s.progNo, 90))}

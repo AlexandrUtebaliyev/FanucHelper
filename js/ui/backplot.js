@@ -182,7 +182,7 @@ export function render(root, ctx) {
     ${movesCard()}
     <div class="tabs">${profile === 'MF' ? `<button class="tg" data-plane="${st.plane === 'xy' ? 'xz' : 'xy'}">Вид: ${st.plane === 'xy' ? 'XY' : 'XZ'}</button>` : ''}
       <button class="tg ${st.nums ? 'on' : ''}" data-t="nums">Номера точек</button><button class="tg ${st.g00 ? 'on' : ''}" data-t="g00">G00</button>
-      ${profile !== 'MF' ? `<button class="tg ${st.rough ? 'on' : ''}" data-t="rough">Черновые проходы</button><button class="tg ${st.nose ? 'on' : ''}" data-t="nose">Пластина r${st.r}</button>` : ''}</div>
+      ${profile !== 'MF' ? `<button class="tg ${st.rough ? 'on' : ''}" data-t="rough">Черновые проходы</button><button class="tg ${st.nose ? 'on' : ''}" data-t="nose">Пластина r${st.r}</button><button class="tg" data-sim>Симуляция по проходам</button>` : ''}</div>
     <div style="display:flex;flex-direction:column;gap:8px"><div class="note ${status === 'bad' ? 'bad' : status === 'warn' ? 'warn' : 'ok'}"><b>${status === 'bad' ? 'Есть ошибки — не запускайте' : status === 'warn' ? 'Есть замечания' : 'Автопроверки пройдены'}</b></div>${checksHtml()}</div>
     ${profile === 'MF' ? cycleProfile() : ''}
     <section class="card lst">${parsed.moves.map((m, i) => `<div data-j="${i}" class="${i === st.cur ? 'on' : ''}"><b style="${i === st.cur ? 'color:#FF7AB6' : ''}">${i}</b><span>${highlightLine(parsed.blocks[m.line - 1].raw.trim())}</span></div>`).join('')}</section>
@@ -217,8 +217,9 @@ export function render(root, ctx) {
   const stop = () => { if (st.play) { clearInterval(st.play); st.play = null; } };
   const step = (d) => { st.cur = Math.max(0, Math.min(n - 1, st.cur + d)); draw(); };
   root.addEventListener('click', (e) => {
-    const b = e.target.closest('[data-z],[data-n],[data-t],[data-j],[data-plane]');
+    const b = e.target.closest('[data-z],[data-n],[data-t],[data-j],[data-plane],[data-sim]');
     if (!b) return;
+    if (b.dataset.sim !== undefined) { location.hash = '#/sim'; return; }
     if (b.dataset.z) { if (b.dataset.z === 'fit') fit(); else st.sc *= b.dataset.z === 'in' ? 1.3 : 1 / 1.3; redrawSvg(); }
     else if (b.dataset.n === 'first') { stop(); st.cur = 0; draw(); }
     else if (b.dataset.n === 'prev') { stop(); step(-1); }

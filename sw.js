@@ -1,5 +1,5 @@
 // Service Worker: кэш всех файлов приложения, работа офлайн. Список ASSETS обновляется скриптом tools\\sw-list.js
-const CACHE = 'fh-vmxifo4f8';
+const CACHE = 'fh-vmximog3c';
 const ASSETS = [
   './',
   './css/app.css',
@@ -23,6 +23,7 @@ const ASSETS = [
   './js/core/mill/threadMill.js',
   './js/core/mill/transform.js',
   './js/core/noseRadius.js',
+  './js/core/rows.js',
   './js/core/sphere.js',
   './js/core/taper.js',
   './js/core/thread.js',
@@ -41,6 +42,8 @@ const ASSETS = [
   './js/profiles/index.js',
   './js/profiles/mf.js',
   './js/profiles/tf.js',
+  './js/sim/expand.js',
+  './js/sim/player.js',
   './js/store.js',
   './js/ui/backplot.js',
   './js/ui/bolt.js',
@@ -62,6 +65,7 @@ const ASSETS = [
   './js/ui/probing.js',
   './js/ui/program.js',
   './js/ui/settings.js',
+  './js/ui/simView.js',
   './js/ui/sketch.js',
   './js/ui/tangent.js',
   './js/ui/taper.js',

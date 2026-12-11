@@ -27,6 +27,7 @@ const ROUTES = {
   contour: () => import('./ui/contour.js'),
   backplot: () => import('./ui/backplot.js'),
   backplotmf: () => import('./ui/backplot.js'),
+  sim: () => import('./ui/simView.js'),
   settings: () => import('./ui/settings.js'),
 };
 

@@ -20,6 +20,7 @@ export const DEFAULT_SETTINGS = {
   compMode: 'cnc',      // компенсация радиуса пластины: cnc — G41/G42 на стойке, app — пересчёт в приложении (п. 3.4)
   chuckMargin: 3,       // запас до кулачков, мм
   chuckZ: null,         // граница патрона по Z (отрицательное число), null = не задана
+  simVerified: false,   // симуляция по проходам сверена со стойкой (п. 13, ставится вручную)
   spindleMax: 3000,     // предел оборотов, об/мин
   refTrim: false,       // G28 U0 W0 / G28 X0 Y0 в шапке и концовке (опционально)
   numbering: false, numStep: 10,
