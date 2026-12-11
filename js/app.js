@@ -69,5 +69,20 @@ window.addEventListener('hashchange', route);
 route();
 
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('sw.js').catch(() => { /* офлайн недоступен (например, file://) */ });
+  // Новая версия: SW сам встаёт на место (skipWaiting + claim), страница при этом ещё старая — предлагаем перезагрузку
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || document.getElementById('upd')) return;
+    const b = document.createElement('div');
+    b.id = 'upd';
+    b.setAttribute('role', 'status');
+    b.style.cssText = 'position:fixed;left:12px;right:12px;bottom:76px;z-index:99;display:flex;align-items:center;gap:10px;justify-content:space-between;padding:10px 14px;border-radius:12px;background:#1F3A5F;color:#ECEFF3;font-size:14px;box-shadow:0 4px 16px #0008';
+    b.innerHTML = '<span>Доступно обновление</span><button type="button" style="border:0;border-radius:8px;padding:8px 14px;background:#6FB3FF;color:#0E1013;font-weight:700">Обновить</button>';
+    b.querySelector('button').onclick = () => location.reload();
+    document.body.appendChild(b);
+  });
+  navigator.serviceWorker.register('sw.js').then((reg) => {
+    const check = () => reg.update().catch(() => {});
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+  }).catch(() => { /* офлайн недоступен (например, file://) */ });
 }
