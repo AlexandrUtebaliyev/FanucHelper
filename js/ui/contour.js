@@ -4,6 +4,7 @@ import { esc } from './highlight.js';
 import { parseNum, fmt } from '../gcode/format.js';
 import { roughingLines } from '../gcode/cycles.js';
 import { buildContour, checkMonotonic, reverseSegs } from '../core/contour.js';
+import { longCylinder, estimateSplit } from '../core/g73hint.js';
 import { tagParts, tagFrom, KINDS, expandRows, mismatchedArcs, maxDescentAngle, insertCheck } from '../core/sphere.js';
 import { compensateContour } from '../core/noseRadius.js';
 import { profileSketch } from './sketch.js';
@@ -74,6 +75,14 @@ export function calcContour(v, s) {
     out.meta = { blank: P('blank'), blankLen: len, side: v.side, cycle, tool: v.tool || null };
     out.title = `Контур, ${rows.length} точек, ${cycle}`;
     out.tag = cycle;
+    const cyl = cycle === 'G73' && v.side !== 'int' ? longCylinder(built.segs) : null;
+    if (cyl && P('blank') > cyl.d && P('dd') > 0) {
+      const minD = Math.min(...rows.map((r) => r.d));
+      const est = estimateSplit({ segs: built.segs, cyl, blank: P('blank'), minD, u: P('u'), dd: P('dd'), f: P('fr'), rpm: 1000 });
+      const can = cyl.d >= Math.max(...rows.map((r) => r.d)) - 1e-9;
+      const mn = (x) => (x == null ? '—' : fmt(x, 1));
+      out.warn.push(`G73 повторит профиль эквидистантами, много проходов пойдёт по воздуху (цилиндр Ø${fmt(cyl.d, 3)} на ${fmt(cyl.len, 1)} мм). Быстрее сначала проточить цилиндр G71/G90, а G73 оставить для участка с карманом. Оценка при S1000: G73 по всему контуру — ${est.g73.passes} проходов, путь ${fmt(est.g73.path, 0)} мм, ≈ ${mn(est.g73.min)} мин; G71 по цилиндру (${est.split.passes71} пр.) + G73 до цилиндра (${est.split.passes73} пр.), путь ${fmt(est.split.path, 0)} мм, ≈ ${mn(est.split.min)} мин.${can ? '' : ' Цилиндр не самый большой по Ø — разбейте вручную.'}`);
+    }
     const lib2 = (s.tools || []).find((t) => v.tool && String(t.t) === String(v.tool));
     const maxA = maxDescentAngle(built.segs);
     if (maxA > 0 && v.side !== 'int') {
