@@ -8,6 +8,7 @@ import { longCylinder, estimateSplit } from '../core/g73hint.js';
 import { tagParts, tagFrom, KINDS, expandRows, mismatchedArcs, maxDescentAngle, insertCheck } from '../core/sphere.js';
 import { compensateContour } from '../core/noseRadius.js';
 import { profileSketch } from './sketch.js';
+import { removeRow, insertRow, moveRow } from '../core/rows.js';
 import * as store from '../store.js';
 
 const ID = 'contour';
@@ -20,14 +21,21 @@ const DEFAULTS = {
 };
 const PARAMS = [
   ['dd', 'Δd, на сторону'], ['e', 'Отвод e'], ['blank', 'Ø заготовки'], ['blankLen', 'Длина заготовки'], ['tool', 'Инструмент T'], ['u', 'Припуск Δu (Ø)'], ['w', 'Припуск Δw'], ['zApp', 'Z подхода'],
-  ['fr', 'F черновая'], ['ff', 'F чистовая'], ['ns', 'N начала'], ['nf', 'N конца'],
+  ['fr', 'F черновая'], ['ff', 'F чистовая'],
 ];
+
+export const cycleChip = (c) => (c === 'G73' ? 'G73' : c + ' · тип I');
 
 export function calcContour(v, s) {
   const out = { warn: [], ok: [], bad: [], badRows: [] };
   const ex = expandRows(v.rows, { holder: s.holder, num: parseNum });
   if (ex.error) { out.err = ex.error; return out; }
   const rows = ex.rows;
+  if (ex.behind) {
+    const all = [...new Set(ex.behind.flatMap((b) => b.rows))].sort((a, b) => a - b);
+    out.fixRows = all;
+    out.bad.push(`Сфера начинается позади уже введённого контура: удалите строки ${all[0] + 1}${all.length > 1 ? '…' + (all[all.length - 1] + 1) : ''} или проверьте Z вершины.`);
+  }
   const P = (k) => parseNum(v[k]);
   const built = buildContour(rows, { holder: s.holder, side: v.side });
   if (built.errors.length) { out.err = built.errors[0]; return out; }
@@ -62,7 +70,7 @@ export function calcContour(v, s) {
   try {
     const g = roughingLines({
       gsys: s.gsys, dec: s.decimals, holder: s.holder, rows, cycle, side: v.side, dd: P('dd'), e: P('e'), u: P('u'), w: P('w'),
-      fRough: P('fr'), fFinish: P('ff'), blank: P('blank'), ns: P('ns'), nf: P('nf'), zApproach: nn(P('zApp')) ? P('zApp') : 2, transform, compG: cncComp,
+      fRough: P('fr'), fFinish: P('ff'), blank: P('blank'), ns: 10, nf: 60, zApproach: nn(P('zApp')) ? P('zApp') : 2, transform, compG: cncComp,
     });
     out.code = g.lines;
     out.warn.push(...g.warn);
@@ -91,6 +99,9 @@ export function calcContour(v, s) {
         const ck = insertCheck({ kr, ang, maxAngle: maxA });
         if (ck.ok) out.ok.push(`Угол пластины: спуск контура ${fmt(maxA, 2)}° не больше допустимого ${fmt(ck.limit, 2)}° (κr ${fmt(kr, 1)}°, пластина ${fmt(ang, 1)}°)`);
         else out.bad.push(`Резец врежется в контур: спуск ${fmt(maxA, 2)}° больше допустимого ${fmt(ck.limit, 2)}° (задний угол ${fmt(ck.aux, 2)}° при κr ${fmt(kr, 1)}° и пластине ${fmt(ang, 1)}°), нужна пластина 35°.`);
+      } else if (!v.tool && (ex.sphere || built.segs.some((sg) => sg.type === 'arc' && maxDescentAngle([sg]) > 0))) {
+        out.needTool = true;
+        out.warn.push('Выберите инструмент — без него проверка угла пластины (п. 12.4) не выполняется.');
       } else out.warn.push(`Спуск контура ${fmt(maxA, 2)}°: проверка врезания не выполнена — выберите инструмент с κr и углом пластины из библиотеки (поле «Инструмент T»).`);
     }
     const minZ = Math.min(...rows.map((r) => r.z));
@@ -104,39 +115,53 @@ export function render(root, ctx) {
   const saved = store.getScreenValues(ID);
   const v = { ...DEFAULTS, ...(saved || {}), rows: (saved && saved.rows) || DEFAULTS.rows.map((r) => ({ ...r })) };
   let r = {};
-  root.innerHTML = `${topHtml('Контур', v.cycle + ' · тип I', 'cyc')}<div class="page" style="gap:12px">
-    <div id="sk"></div><div id="tb"></div><div id="pr"></div><div id="rs" style="display:flex;flex-direction:column;gap:14px"></div></div>${navHtml('#/')}`;
+  root.innerHTML = `${topHtml('Контур', cycleChip(v.cycle), 'cyc')}<div class="page" style="gap:12px">
+    <div id="sk"></div><div id="tb"></div><div id="un"></div><div id="pr"></div><div id="rs" style="display:flex;flex-direction:column;gap:14px"></div></div>${navHtml('#/')}`;
   const $ = (q) => root.querySelector(q);
   const save = () => store.setScreenValues(ID, v);
   const btn = 'border:0;border-top:1px solid #2C323A;border-radius:0;background:#16191D';
+  const ab = 'padding:2px 6px;min-width:28px;min-height:28px';
+  const actHtml = (i) => `<td style="white-space:nowrap;padding:0 4px">${[['up', '↑', 'Выше'], ['down', '↓', 'Ниже'], ['ia', '+▲', 'Вставить выше'], ['ib', '+▼', 'Вставить ниже'], ['rm', '✕', 'Удалить']].map(([k, t, l]) => `<button type="button" class="btn sm" data-row="${k}" data-i="${i}" aria-label="${l}, строка ${i + 1}" title="${l}" style="${ab}${k === 'rm' ? ';color:#FF8A8A' : ''}">${t}</button>`).join('')}</td>`;
   const rowHtml = (row, i) => {
     if (row.kind === 'sphere') {
       const f = (c, lab, ph) => `<label style="display:flex;flex-direction:column;font-size:11px;color:#9AA4B1">${lab}<input data-r="${i}" data-c="${c}" inputmode="decimal" aria-label="${lab}, строка ${i + 1}" placeholder="${ph}" value="${esc(row[c] ?? '')}"></label>`;
-      return `<tr><td style="padding-left:8px;color:#9AA4B1">${i + 1}</td><td colspan="3"><div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding:6px 0"><span style="grid-column:1/-1;font-size:12px;color:#F5A524">Сфера → точки контура: вершина, экватор, скругление, шейка</span>${f('D', 'Ø сферы', '30')}${f('z', 'Z вершины', '0')}${f('dn', 'Ø шейки', '20')}${f('rr', 'r в шейку', '0')}</div></td></tr>`;
+      return `<tr><td style="padding-left:8px;color:#9AA4B1">${i + 1}</td><td colspan="3"><div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding:6px 0"><span style="grid-column:1/-1;font-size:12px;color:#F5A524">Сфера → точки контура: вершина, экватор, скругление, шейка</span>${f('D', 'Ø сферы', '30')}${f('z', 'Z вершины', '0')}${f('dn', 'Ø шейки', '20')}${f('rr', 'r в шейку', '0')}</div></td>${actHtml(i)}</tr>`;
     }
     const tp = tagParts(row.tag);
     const opts = KINDS.map(([k, lab]) => `<option value="${k}"${tp.kind === k ? ' selected' : ''}>${lab}</option>`).join('');
-    return `<tr><td style="padding-left:8px;color:#9AA4B1">${i + 1}</td><td><input data-r="${i}" data-c="d" inputmode="decimal" aria-label="Ø точки ${i + 1}" value="${esc(row.d)}"></td><td><input data-r="${i}" data-c="z" inputmode="decimal" aria-label="Z точки ${i + 1}" value="${esc(row.z)}"></td><td data-tagcell="${i}" style="white-space:nowrap"><select data-r="${i}" data-c="kind" aria-label="Переход от точки ${i + 1} к следующей" style="max-width:62%">${opts}</select>${tp.kind ? `<input data-r="${i}" data-c="tagv" inputmode="decimal" aria-label="Значение перехода ${i + 1}" style="width:34%" value="${esc(tp.value)}">` : ''}</td></tr>`;
+    return `<tr><td style="padding-left:8px;color:#9AA4B1">${i + 1}</td><td><input data-r="${i}" data-c="d" inputmode="decimal" aria-label="Ø точки ${i + 1}" value="${esc(row.d)}"></td><td><input data-r="${i}" data-c="z" inputmode="decimal" aria-label="Z точки ${i + 1}" value="${esc(row.z)}"></td><td data-tagcell="${i}" style="white-space:nowrap"><select data-r="${i}" data-c="kind" aria-label="Переход от точки ${i + 1} к следующей" style="max-width:62%">${opts}</select>${tp.kind ? `<input data-r="${i}" data-c="tagv" inputmode="decimal" aria-label="Значение перехода ${i + 1}" style="width:34%" value="${esc(tp.value)}">` : ''}</td>${actHtml(i)}</tr>`;
   };
   const drawTable = () => {
-    $('#tb').innerHTML = `<section class="card" style="overflow:hidden"><table class="tbl"><thead><tr><th style="width:28px">№</th><th>Ø X</th><th>Z</th><th>Угол / дуга<div style="font-weight:400;font-size:10px">переход к следующей точке</div></th></tr></thead><tbody>
+    $('#tb').innerHTML = `<section class="card" style="overflow:hidden"><table class="tbl"><thead><tr><th style="width:28px">№</th><th>Ø X</th><th>Z</th><th>Угол / дуга<div style="font-weight:400;font-size:10px">переход к следующей точке</div></th><th style="width:1%"></th></tr></thead><tbody>
       ${v.rows.map(rowHtml).join('')}</tbody></table>
-      <div style="display:flex"><button type="button" data-add class="btn sm" style="${btn};color:#F5A524">+ Точка</button><button type="button" data-addsph class="btn sm" style="${btn};border-left:1px solid #2C323A;color:#F5A524">+ Сфера</button><button type="button" data-del class="btn sm" style="${btn};border-left:1px solid #2C323A;color:#FF8A8A">− Убрать</button></div></section>
+      <div style="display:flex"><button type="button" data-add class="btn sm" style="${btn};color:#F5A524">+ Точка</button><button type="button" data-addsph class="btn sm" style="${btn};border-left:1px solid #2C323A;color:#F5A524">+ Сфера</button></div></section>
       <div class="hint" style="margin-top:6px">Точки слева направо: от торца к патрону. Ø и Z — размеры вершины. Колонка справа — переход к следующей точке: прямая, дуга G02/G03 радиуса R, фаска C или скругление R в этой точке. Сфера раскладывается на точки сама.</div>`;
   };
+  let undo = null, undoT = 0;
+  const showUndo = () => {
+    const el = $('#un');
+    clearTimeout(undoT);
+    if (!undo) { el.innerHTML = ''; return; }
+    el.innerHTML = `<div class="hint" style="display:flex;gap:10px;align-items:center">Строка удалена<button type="button" class="btn sm" data-undo>Отменить</button></div>`;
+    undoT = setTimeout(() => { undo = null; showUndo(); }, 5000);
+  };
+  const changed = () => { save(); drawTable(); drawResult(); };
   const drawParams = () => {
     $('#pr').innerHTML = `<div style="display:flex;flex-direction:column;gap:12px">
       ${segHtml({ k: 'cycle', options: [['G71', 'G71'], ['G72', 'G72 (торец)'], ['G73', 'G73']] }, v)}
       ${segHtml({ k: 'side', options: [['ext', 'Наружный'], ['int', 'Внутренний']] }, v)}
       <div class="mini">${PARAMS.map(([k, l]) => `<label>${l}<input data-p="${k}" inputmode="decimal" value="${esc(v[k])}"></label>`).join('')}</div>
+      <div class="hint">N начала и конца контура (P/Q) назначаются автоматически при сквозной нумерации программы.</div>
       <div><button type="button" class="tg ${s.compMode === 'app' ? 'on' : ''}" data-comp>Пересчёт r в приложении (п. 3.4) вместо G41/G42 на стойке</button></div>
       ${s.compMode === 'app' ? `<div class="mini" style="grid-template-columns:repeat(2,minmax(0,1fr))"><label>Радиус r<input data-p="r" inputmode="decimal" value="${esc(v.r)}"></label><label>Вершина T<input data-p="tip" inputmode="numeric" value="${esc(v.tip)}"></label></div>` : ''}</div>`;
   };
   const drawResult = () => {
     try { r = calcContour(v, s); } catch (e) { r = { err: e.message }; }
     root.querySelectorAll('[data-tagcell]').forEach((td) => { td.style.background = (r.badRows || []).includes(+td.dataset.tagcell) ? '#4A3A0F' : ''; td.title = (r.badRows || []).includes(+td.dataset.tagcell) ? 'дуги не на одной окружности' : ''; });
+    const ti = root.querySelector('[data-p="tool"]');
+    if (ti) { ti.style.background = r.needTool ? '#4A3A0F' : ''; ti.style.outline = r.needTool ? '1px solid #F5A524' : ''; }
     $('#sk').innerHTML = r.sketch ? `<div class="card sketch">${r.sketch}</div>` : '';
-    $('#rs').innerHTML = resultsHtml(r) + (r.err ? '' : codeSection(r.code));
+    $('#rs').innerHTML = resultsHtml(r) + (r.fixRows ? '<button type="button" class="btn" data-fix style="color:#FF8A8A">Удалить строки</button>' : '') + (r.err ? '' : codeSection(r.code));
   };
   const act = actionHandlers(DEF, ctx, () => ({ r, v }));
   root.addEventListener('input', (e) => {
@@ -153,12 +178,19 @@ export function render(root, ctx) {
   // текущая ячейка — сюда экран «Допуски ISO» подставляет размер кнопкой «В контур»
   root.addEventListener('focusin', (e) => { const t = e.target; if (t.dataset && t.dataset.r !== undefined) store.save('cell', { r: +t.dataset.r, c: t.dataset.c }); });
   root.addEventListener('click', (e) => {
-    const b = e.target.closest('[data-seg],[data-add],[data-addsph],[data-del],[data-comp],[data-act]');
+    const b = e.target.closest('[data-seg],[data-add],[data-addsph],[data-row],[data-undo],[data-fix],[data-comp],[data-act]');
     if (!b) return;
-    if (b.dataset.seg) { v[b.dataset.seg] = b.dataset.v; save(); drawParams(); drawResult(); }
+    if (b.dataset.seg) { v[b.dataset.seg] = b.dataset.v; if (b.dataset.seg === 'cycle') { const c = root.querySelector('.top .chip'); if (c) c.textContent = cycleChip(v.cycle); } save(); drawParams(); drawResult(); }
     else if (b.dataset.add !== undefined) { const last = v.rows[v.rows.length - 1]; v.rows.push({ d: last ? last.d : '', z: last ? last.z : '', tag: '' }); save(); drawTable(); drawResult(); }
     else if (b.dataset.addsph !== undefined) { v.rows.push({ kind: 'sphere', D: '30', z: '0', dn: '20', rr: '10' }); save(); drawTable(); drawResult(); }
-    else if (b.dataset.del !== undefined) { if (v.rows.length > 2) v.rows.pop(); save(); drawTable(); drawResult(); }
+    else if (b.dataset.row) {
+      const i = +b.dataset.i, k = b.dataset.row;
+      if (k === 'rm') { undo = v.rows.map((x) => ({ ...x })); v.rows = removeRow(v.rows, i); showUndo(); }
+      else v.rows = k === 'up' ? moveRow(v.rows, i, -1) : k === 'down' ? moveRow(v.rows, i, 1) : insertRow(v.rows, i, k === 'ia' ? 'above' : 'below');
+      changed();
+    }
+    else if (b.dataset.undo !== undefined) { if (undo) { v.rows = undo; undo = null; showUndo(); changed(); } }
+    else if (b.dataset.fix !== undefined) { undo = v.rows.map((x) => ({ ...x })); v.rows = v.rows.filter((_, k) => !(r.fixRows || []).includes(k)); showUndo(); changed(); }
     else if (b.dataset.comp !== undefined) { s.compMode = s.compMode === 'app' ? 'cnc' : 'app'; store.setSettings({ compMode: s.compMode }); drawParams(); drawResult(); }
     else if (b.dataset.act) act(b.dataset.act);
   });

@@ -29,18 +29,26 @@ export function sphereRows({ D, zv, d, r = 0, holder = 'rear' }) {
 // Таблица с текстовыми значениями → числовые строки; строки kind:'sphere' раскладываются на точки
 export function expandRows(rows, { holder = 'rear', num = Number } = {}) {
   const out = [], map = [];
-  let sphere = false;
+  let sphere = false, behind;
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
     if (r.kind === 'sphere') {
       const res = sphereRows({ D: num(r.D), zv: num(r.z), d: num(r.dn), r: r.rr === '' || r.rr === undefined ? 0 : num(r.rr), holder });
       if (res.error) return { rows: [], error: `Строка ${i + 1}: ${res.error}`, sphere: true };
-      out.push(...res.rows);
-      res.rows.forEach(() => map.push(i));
+      let add = res.rows;
+      const zv = num(r.z), eps = 1e-6;
+      // контур уже прошёл вершину: точки позади неё (Z меньше Zв)
+      const past = [...new Set(out.map((p, k) => (p.z < zv - eps ? map[k] : -1)).filter((k) => k >= 0 && rows[k].kind !== 'sphere'))];
+      if (past.length) (behind ||= []).push({ sphere: i, rows: past });
+      // предыдущая точка — уже вершина сферы: не дублируем, её переход берём от сферы
+      const prev = out[out.length - 1];
+      if (prev && Math.abs(prev.d) < eps && Math.abs(prev.z - zv) < eps) { prev.tag = add[0].tag; add = add.slice(1); }
+      out.push(...add);
+      add.forEach(() => map.push(i));
       sphere = true;
     } else { out.push({ d: num(r.d), z: num(r.z), tag: r.tag }); map.push(i); }
   }
-  return { rows: out, error: null, sphere, map };
+  return { rows: out, error: null, sphere, map, ...(behind ? { behind } : {}) };
 }
 
 // Тип перехода ↔ текст tag
