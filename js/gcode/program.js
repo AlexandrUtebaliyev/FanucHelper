@@ -66,6 +66,59 @@ export function duplicateN(lines) {
   return dup;
 }
 
+// Контуры циклов G71/G72/G73 в блоке: индексы строк ns и nf (первая и последняя строка контура) по P/Q цикла
+const CYC_RE = /^(?:N\d+\s+)?(G7[0-3])\b(?=.*\bP(\d+))(?=.*\bQ(\d+))/;
+const firstWord = (l) => l.trim().split(' ')[0];
+export function findContours(lines) {
+  const res = [];
+  lines.forEach((l, i) => {
+    const m = l.match(CYC_RE);
+    if (!m || m[1] === 'G70') return;
+    const p = +m[2], q = +m[3];
+    const a = lines.findIndex((x, k) => k > i && firstWord(x) === 'N' + p);
+    const b = a < 0 ? -1 : lines.findIndex((x, k) => k >= a && firstWord(x) === 'N' + q);
+    if (a >= 0 && b > a) res.push({ cycle: i, p, q, ns: a, nf: b });
+  });
+  return res;
+}
+
+// Сквозная нумерация (п. 12.1): шапка, циклы, контуры и концовка — одна последовательность.
+// N контура пересчитываются, P/Q цикла и G70 подставляются по фактическим номерам первой и последней строки контура.
+// Без включённой нумерации N получают только ns и nf. parts — массивы строк: шапка, блоки…, концовка.
+export function numberProgram(parts, { numbering = false, step = 10 } = {}) {
+  const st = step > 0 ? step : 10;
+  const used = new Set();
+  const info = parts.map((lines) => {
+    const cont = findContours(lines);
+    const mark = new Set(cont.flatMap((c) => [c.ns, c.nf]));
+    const body = lines.map((l, i) => (mark.has(i) ? l.replace(/^N\d+\s*/, '') : l));
+    body.forEach((l) => { const m = l.match(/^N(\d+)\b/); if (m) used.add(+m[1]); });
+    return { lines: body, mark, cont, nn: new Map() };
+  });
+  let n = st;
+  for (const b of info) {
+    b.lines = b.lines.map((l, i) => {
+      if (l === '%' || /^O\d+/.test(l) || /^N\d+/.test(l) || !l.trim()) return l;
+      while (used.has(n)) n += st;
+      const num = n;
+      used.add(num);
+      n += st;
+      if (!numbering && !b.mark.has(i)) return l;
+      b.nn.set(i, num);
+      return `N${num} ${l}`;
+    });
+    b.cont.forEach((c, k) => {
+      const end = k + 1 < b.cont.length ? b.cont[k + 1].cycle : b.lines.length;
+      for (let i = c.cycle; i < end; i++) {
+        if (!CYC_RE.test(b.lines[i])) continue;
+        const ws = b.lines[i].split(' ');
+        if (ws.includes('P' + c.p) && ws.includes('Q' + c.q)) b.lines[i] = ws.map((w) => (w === 'P' + c.p ? 'P' + b.nn.get(c.ns) : w === 'Q' + c.q ? 'Q' + b.nn.get(c.nf) : w)).join(' ');
+      }
+    });
+  }
+  return info.map((b) => b.lines);
+}
+
 // Полная программа. blocks: [{title, lines, profile}], opts — шапка, s — настройки
 export function buildProgram(blocks, opts, s) {
   const prof = s.profile === 'MF' ? 'MF' : 'TF';
@@ -74,11 +127,7 @@ export function buildProgram(blocks, opts, s) {
   const o = { ...DEFAULT_OPTS[prof], ...opts };
   const head = prof === 'MF' ? headerMF(o, { dec: s.decimals }) : headerTF(o, { feedMode: s.feedMode, dec: s.decimals });
   const foot = prof === 'MF' ? footerMF(o) : footerTF(o);
-  const body = [];
-  for (const b of blocks) { body.push(...b.lines); }
-  let lines = [...head, ...body, ...foot];
-  if (s.numbering) lines = numberLines(lines, s.numStep || 10);
-  return lines;
+  return numberProgram([head, ...blocks.map((b) => b.lines), foot], { numbering: !!s.numbering, step: s.numStep || 10 }).flat();
 }
 
 export const toFileText = (lines) => lines.join('\r\n') + '\r\n';

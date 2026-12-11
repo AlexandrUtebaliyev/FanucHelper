@@ -37,6 +37,33 @@ export function runChecks(parsed, { stock = null, chuckZ = null, profile = parse
   res.push(R('arc', 'Дуги сходятся', arcBad.length ? 'bad' : 'ok', arcBad));
 
   if (TF) {
+    // п. 12.1: сквозные номера N, P/Q цикла, посторонние строки внутри ns…nf
+    const seenN = new Map(), dupN = [];
+    for (const b of parsed.blocks) {
+      if (b.n === undefined) continue;
+      if (seenN.has(b.n)) dupN.push({ line: b.line, text: `Повтор номера N${b.n} (первый раз в стр. ${seenN.get(b.n)})` });
+      else seenN.set(b.n, b.line);
+    }
+    res.push(R('dupn', 'Номера N не повторяются', dupN.length ? 'bad' : 'ok', dupN));
+    const cycP = parsed.cycles.filter((c) => ['G70', 'G71', 'G72', 'G73'].includes(c.code) && c.p !== undefined && c.q !== undefined && c.x === undefined && c.z === undefined);
+    if (cycP.length) {
+      const pqBad = [], foreignBad = [];
+      for (const c of cycP) {
+        const a = parsed.blocks.find((b) => b.n === c.p), z = parsed.blocks.find((b) => b.n === c.q);
+        if (!a) pqBad.push({ line: c.line, text: `${c.code} P${c.p}: нет кадра N${c.p}` });
+        if (!z) pqBad.push({ line: c.line, text: `${c.code} Q${c.q}: нет кадра N${c.q}` });
+        if (a && z && a.line >= z.line) pqBad.push({ line: c.line, text: `${c.code}: N${c.p} стоит не раньше N${c.q}` });
+        if (c.code !== 'G70' && a && z && a.line < z.line) {
+          for (const b of parsed.blocks) {
+            if (b.line < a.line || b.line > z.line || b.macro) continue;
+            const odd = b.gs.some((g) => ![0, 1, 2, 3, 40, 41, 42].includes(g)) || b.ms.length || b.words.some((w) => w.l === 'T');
+            if (odd) foreignBad.push({ line: b.line, text: `Внутри контура N${c.p}…N${c.q} стоит посторонняя строка: ${b.raw.trim()}` });
+          }
+        }
+      }
+      res.push(R('pq', 'P/Q указывают на существующие кадры', pqBad.length ? 'bad' : 'ok', pqBad));
+      if (cycP.some((c) => c.code !== 'G70')) res.push(R('foreign', 'Внутри ns…nf только контур', foreignBad.length ? 'bad' : 'ok', foreignBad));
+    }
     const st = stock || guessStock(parsed);
     // G00 не заходит в материал
     if (st && st.d > 0) {

@@ -55,7 +55,7 @@ export function render(root, ctx) {
 
   function checks() {
     const parts = [];
-    if (current.dup && current.dup.length) parts.push(`<div class="note bad"><b>Повторяются номера N: ${[...new Set(current.dup.map((d) => 'N' + d.n))].join(', ')}.</b> G70 P.. Q.. найдёт первый кадр с этим номером — программа пойдёт не по тому контуру. Измените номера контуров (поля N начала/конца) в экране «Контур».</div>`);
+    if (current.dup && current.dup.length) parts.push(`<div class="note bad"><b>Повторяются номера N: ${[...new Set(current.dup.map((d) => 'N' + d.n))].join(', ')}.</b> G70 P.. Q.. найдёт первый кадр с этим номером — программа пойдёт не по тому контуру. Номера в блоках пересчитываются сквозной нумерацией: проверьте посторонние блоки с собственными N.</div>`);
     if (!blocks.length) parts.push('<div class="note info">Блоков пока нет: нажмите «В программу» на экранах расчёта.</div>');
     const a = analyze(current.lines.join('\n'), { profile: prof, holder: s.holder, chuckZ: s.chuckZ });
     const lv = worst(a.checks);

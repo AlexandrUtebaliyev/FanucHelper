@@ -67,10 +67,11 @@ test('программа целиком: шапка + контур Вал-12 + �
   for (const ch of a.checks) assert.notEqual(ch.level, 'bad', ch.title + ': ' + JSON.stringify(ch.items));
   assert.equal(a.parsed.moves.length, 9);
 });
-test('два контура с одинаковыми N — дубли обнаружены', () => {
+test('два контура с одинаковыми N из экрана — сборщик нумерует сквозно, дублей нет (п. 12.1)', () => {
   const c = calcContour(VAL, S);
-  const { dup } = assemble([{ title: 'А', lines: c.code, profile: 'TF' }, { title: 'Б', lines: c.code, profile: 'TF' }], { title: 'A', o: 1, tool: '0101', mode: 'g97', rpm: 500 }, S);
-  assert.ok(dup.length >= 2);
+  const { lines, dup } = assemble([{ title: 'А', lines: c.code, profile: 'TF' }, { title: 'Б', lines: c.code, profile: 'TF' }], { title: 'A', o: 1, tool: '0101', mode: 'g97', rpm: 500 }, S);
+  assert.deepEqual(dup, []);
+  assert.equal(lines.filter((l) => /^G70 /.test(l) || /^Nd+ G70 /.test(l)).length, 2);
 });
 test('блок из другого профиля не собирается', () => {
   assert.throws(() => buildProgram([{ title: 'Сверло', lines: ['G81 X0. Y0.'], profile: 'MF' }], { title: 'A', o: 1, tool: '0101', mode: 'g97', rpm: 500 }, S), /другого профиля/);
