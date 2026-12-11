@@ -89,9 +89,10 @@ export function runChecks(parsed, { stock = null, chuckZ = null, chuckMargin = 3
     } else res.push(R('g00', 'Подвод G00 вне заготовки', 'warn', [{ text: 'Ø заготовки не задан — проверка пропущена' }]));
     // граница патрона
     if (Number.isFinite(chuckZ)) {
-      const bad = moves.filter((m) => m.to.z < chuckZ - 1e-6 || (m.type !== 'G00' && m.from.z < chuckZ - 1e-6)).map((m) => ({ line: m.line, text: `Z${fmt3(m.to.z)} заходит за границу патрона Z${fmt3(chuckZ)}` }));
+      const lim = chuckZ + (Number.isFinite(chuckMargin) ? chuckMargin : 3);
+      const bad = moves.filter((m) => m.to.z < lim - 1e-6 || (m.type !== 'G00' && m.from.z < lim - 1e-6)).map((m) => ({ line: m.line, text: `Z${fmt3(m.to.z)} заходит за границу патрона Z${fmt3(chuckZ)} с запасом ${fmt3(lim - chuckZ)} (предел Z${fmt3(lim)})` }));
       res.push(R('chuck', 'Z не заходит в патрон', bad.length ? 'bad' : 'ok', bad));
-    } else res.push(R('chuck', 'Z не заходит в патрон', 'warn', [{ text: 'Граница патрона не задана в настройках' }]));
+    } else res.push(R('chuck', 'Z не заходит в патрон', 'warn', [{ text: 'Граница патрона не задана в настройках — проверка не выполнена' }], { skipped: true }));
     // первый кадр G71/G72
     const first = [];
     for (const c of parsed.cycles) {

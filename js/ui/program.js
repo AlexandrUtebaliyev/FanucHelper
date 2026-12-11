@@ -71,7 +71,7 @@ export function render(root, ctx) {
       else if (a.checks.some((c) => c.id === 'g00' && c.note)) parts.push('<div class="note warn">Ø взят из точки подвода: в блоках нет метаданных заготовки (добавьте контур заново кнопкой «В программу»).</div>');
     }
     const lv = worst(a.checks);
-    parts.push(`<div class="note ${lv === 'bad' ? 'bad' : lv === 'warn' ? 'warn' : 'ok'}"><div><b>${lv === 'bad' ? 'Автопроверки нашли ошибки' : lv === 'warn' ? 'Автопроверки: есть замечания' : 'Автопроверки пройдены'}</b>${a.checks.filter((c) => c.items.length).map((c) => `<div>${esc(c.title)}: ${c.items.map((i) => (i.line ? `стр. ${i.line} — ` : '') + esc(i.text)).join('; ')}</div>`).join('')}</div></div>`);
+    parts.push(`<div class="note ${lv === 'bad' ? 'bad' : lv === 'warn' ? 'warn' : 'ok'}"><div><b>${lv === 'bad' ? 'Автопроверки нашли ошибки' : lv === 'warn' ? (a.checks.filter((c) => c.level === 'warn').every((c) => c.skipped) ? 'Автопроверки: часть проверок не выполнена' : 'Автопроверки: есть замечания') : 'Автопроверки пройдены'}</b>${a.checks.filter((c) => c.items.length).map((c) => `<div>${esc(c.title)}: ${c.items.map((i) => (i.line ? `стр. ${i.line} — ` : '') + esc(i.text)).join('; ')}</div>`).join('')}</div></div>`);
     return parts.join('');
   }
 

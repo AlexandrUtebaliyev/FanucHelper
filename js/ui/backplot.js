@@ -48,7 +48,7 @@ export function render(root, ctx) {
   }
   const text = saved.lines.join('\n');
   const stock = saved.stock || (profile === 'MF' ? null : null);
-  const an = analyze(text, { profile, holder: s.holder, stock, chuckZ: s.chuckZ });
+  const an = analyze(text, { profile, holder: s.holder, stock, chuckZ: s.chuckZ, chuckMargin: s.chuckMargin, compApp: s.compMode === 'app' });
   const { parsed, checks } = an;
   const n = parsed.moves.length;
   let { view, paths } = bpView(an, st);

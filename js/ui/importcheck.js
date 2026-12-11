@@ -36,7 +36,7 @@ export function render(root, ctx) {
     if (!st.text.trim()) { $('#out').innerHTML = '<div class="note bad">Программа пустая</div>'; return; }
     const prof = st.prof === 'auto' ? detectProfile(st.text) : st.prof;
     const sd = parseNum(st.stock);
-    st.res = analyze(st.text, { profile: prof, holder: s.holder, chuckZ: s.chuckZ, stock: prof === 'TF' && Number.isFinite(sd) ? { d: sd, zFace: 0 } : null });
+    st.res = analyze(st.text, { profile: prof, holder: s.holder, chuckZ: s.chuckZ, chuckMargin: s.chuckMargin, compApp: s.compMode === 'app', stock: prof === 'TF' && Number.isFinite(sd) ? { d: sd, zFace: 0 } : null });
     const r = st.res;
     const marks = lineMarks(r.checks);
     const lines = st.text.split(/\r?\n/);
