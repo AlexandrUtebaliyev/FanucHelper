@@ -104,7 +104,9 @@ export function roughingLines(o) {
     lines.push(join('G73', 'P' + ns, 'Q' + nf, _w('U', uVal, dec), _w('W', w ?? 0, dec), _w('F', fRough, dec)));
   }
   lines.push(...body);
+  if (o.compG) lines.push(join('G00', o.compG, _w('X', startX, dec), _w('Z', zApproach, dec)));
   lines.push(join('G70', 'P' + ns, 'Q' + nf, _w('F', fFinish, dec)));
+  if (o.compG) lines.push(join('G40', 'G00', _w('X', startX, dec)));
   return { lines, warn, segs, startX };
 }
 

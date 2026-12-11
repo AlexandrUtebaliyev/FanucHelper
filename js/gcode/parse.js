@@ -42,6 +42,9 @@ export function parseGcode(text, { profile = 'TF', holder = 'rear' } = {}) {
     const ws = tk.words;
     const nw = ws.find((w) => w.l === 'N');
     if (nw) blk.n = nw.v;
+    // после последнего кадра контура (Q) цикл G71/G72/G73 возвращает инструмент в точку старта цикла
+    if (st.retPending) { if (st.cycStart) st.pos = clone(st.cycStart); st.retPending = false; }
+    st.retPending = !!nw && st.cycQ !== undefined && nw.v === st.cycQ;
     const gs = ws.filter((w) => w.l === 'G').map((w) => Math.round(w.v * 10) / 10);
     const ms = ws.filter((w) => w.l === 'M').map((w) => w.v);
     blk.gs = gs; blk.ms = ms;
@@ -77,7 +80,7 @@ export function parseGcode(text, { profile = 'TF', holder = 'rear' } = {}) {
         out.cycles.push({ code: special, line: lineNo, p: get(ws, 'P'), q: get(ws, 'Q'), u: get(ws, 'U'), w: get(ws, 'W'), r: get(ws, 'R'), f: get(ws, 'F'), x: get(ws, 'X'), z: get(ws, 'Z') });
         blk.flags.push('cycle');
         // циклы черновой/чистовой обработки возвращают инструмент в точку старта цикла
-        if (['G71', 'G72', 'G73'].includes(special) && has(ws, 'P') && st.pos) st.cycStart = clone(st.pos);
+        if (['G71', 'G72', 'G73'].includes(special) && has(ws, 'P') && st.pos) { st.cycStart = clone(st.pos); st.cycQ = get(ws, 'Q'); }
         if (special === 'G70' && st.cycStart) st.pos = clone(st.cycStart);
         return;
       }

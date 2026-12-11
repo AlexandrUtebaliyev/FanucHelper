@@ -17,6 +17,7 @@ export const DEFAULT_SETTINGS = {
   decimals: 3,
   feedMode: 'G99',      // TF: G99 | G98
   progNo: 1001,
+  compMode: 'cnc',      // компенсация радиуса пластины: cnc — G41/G42 на стойке, app — пересчёт в приложении (п. 3.4)
   chuckZ: null,         // граница патрона по Z (отрицательное число), null = не задана
   spindleMax: 3000,     // предел оборотов, об/мин
   refTrim: false,       // G28 U0 W0 / G28 X0 Y0 в шапке и концовке (опционально)

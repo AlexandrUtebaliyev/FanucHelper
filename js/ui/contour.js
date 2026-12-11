@@ -35,7 +35,9 @@ export function calcContour(v, s) {
     else out.warn.push(`${mono.issues[0].text}. Выберите G73 — для карманов G71/G72 не подходят.`);
   }
   let transform = null;
-  if (v.comp) {
+  const appComp = s.compMode === 'app';
+  const cncComp = s.compMode === 'cnc' ? (v.side === 'int' ? 'G41' : 'G42') : null;
+  if (appComp) {
     const r = P('r');
     transform = (segs) => {
       const c = compensateContour(segs, { r, tip: parseInt(v.tip, 10), side: v.side === 'int' ? 'left' : 'right' });
@@ -47,10 +49,14 @@ export function calcContour(v, s) {
   try {
     const g = roughingLines({
       gsys: s.gsys, dec: s.decimals, holder: s.holder, rows, cycle: v.cycle, side: v.side, dd: P('dd'), e: P('e'), u: P('u'), w: P('w'),
-      fRough: P('fr'), fFinish: P('ff'), blank: P('blank'), ns: P('ns'), nf: P('nf'), zApproach: nn(P('zApp')) ? P('zApp') : 2, transform,
+      fRough: P('fr'), fFinish: P('ff'), blank: P('blank'), ns: P('ns'), nf: P('nf'), zApproach: nn(P('zApp')) ? P('zApp') : 2, transform, compG: cncComp,
     });
     out.code = g.lines;
     out.warn.push(...g.warn);
+    if (cncComp) {
+      const lib = (s.tools || []).find((t) => v.tool && String(t.t) === String(v.tool));
+      out.warn.push(`G70 идёт с ${cncComp}: на стойке в OFFSET → GEOMETRY у инструмента${v.tool ? ' T' + v.tool : ''} должны быть заданы R (радиус пластины${lib && lib.r ? ', в библиотеке ' + lib.r : ''}) и T (направление вершины${lib && lib.tip ? ', в библиотеке ' + lib.tip : '; обычно 3 для наружного резца на заднем резцедержателе'}). Значение T сверить на станке.`);
+    }
     const len = nn(P('blankLen')) && P('blankLen') > 0 ? P('blankLen') : null;
     out.stock = { d: P('blank'), zFace: 0, ...(len ? { length: len } : {}) };
     out.meta = { blank: P('blank'), blankLen: len, side: v.side, cycle: v.cycle, tool: v.tool || null };
@@ -82,8 +88,8 @@ export function render(root, ctx) {
       ${segHtml({ k: 'cycle', options: [['G71', 'G71'], ['G72', 'G72 (торец)'], ['G73', 'G73']] }, v)}
       ${segHtml({ k: 'side', options: [['ext', 'Наружный'], ['int', 'Внутренний']] }, v)}
       <div class="mini">${PARAMS.map(([k, l]) => `<label>${l}<input data-p="${k}" inputmode="decimal" value="${esc(v[k])}"></label>`).join('')}</div>
-      <div><button type="button" class="tg ${v.comp ? 'on' : ''}" data-comp>Компенсация r пластины (вручную)</button></div>
-      ${v.comp ? `<div class="mini" style="grid-template-columns:repeat(2,minmax(0,1fr))"><label>Радиус r<input data-p="r" inputmode="decimal" value="${esc(v.r)}"></label><label>Вершина T<input data-p="tip" inputmode="numeric" value="${esc(v.tip)}"></label></div>` : ''}</div>`;
+      <div><button type="button" class="tg ${s.compMode === 'app' ? 'on' : ''}" data-comp>Пересчёт r в приложении (п. 3.4) вместо G41/G42 на стойке</button></div>
+      ${s.compMode === 'app' ? `<div class="mini" style="grid-template-columns:repeat(2,minmax(0,1fr))"><label>Радиус r<input data-p="r" inputmode="decimal" value="${esc(v.r)}"></label><label>Вершина T<input data-p="tip" inputmode="numeric" value="${esc(v.tip)}"></label></div>` : ''}</div>`;
   };
   const drawResult = () => {
     try { r = calcContour(v, s); } catch (e) { r = { err: e.message }; }
@@ -106,7 +112,7 @@ export function render(root, ctx) {
     if (b.dataset.seg) { v[b.dataset.seg] = b.dataset.v; save(); drawParams(); drawResult(); }
     else if (b.dataset.add !== undefined) { const last = v.rows[v.rows.length - 1]; v.rows.push({ d: last ? last.d : '', z: last ? last.z : '', tag: '' }); save(); drawTable(); drawResult(); }
     else if (b.dataset.del !== undefined) { if (v.rows.length > 2) v.rows.pop(); save(); drawTable(); drawResult(); }
-    else if (b.dataset.comp !== undefined) { v.comp = !v.comp; save(); drawParams(); drawResult(); }
+    else if (b.dataset.comp !== undefined) { s.compMode = s.compMode === 'app' ? 'cnc' : 'app'; store.setSettings({ compMode: s.compMode }); drawParams(); drawResult(); }
     else if (b.dataset.act) act(b.dataset.act);
   });
   drawTable(); drawParams(); drawResult();

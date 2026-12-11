@@ -22,7 +22,7 @@ export function guessStock(parsed) {
   return null;
 }
 
-export function runChecks(parsed, { stock = null, chuckZ = null, profile = parsed.profile } = {}) {
+export function runChecks(parsed, { stock = null, chuckZ = null, chuckMargin = 3, compApp = false, profile = parsed.profile } = {}) {
   const TF = profile !== 'MF';
   const res = [];
   const moves = parsed.moves;
@@ -63,6 +63,13 @@ export function runChecks(parsed, { stock = null, chuckZ = null, profile = parse
       }
       res.push(R('pq', 'P/Q указывают на существующие кадры', pqBad.length ? 'bad' : 'ok', pqBad));
       if (cycP.some((c) => c.code !== 'G70')) res.push(R('foreign', 'Внутри ns…nf только контур', foreignBad.length ? 'bad' : 'ok', foreignBad));
+    }
+    // п. 12.3: дуги и конусы без G41/G42 и без пересчёта в приложении
+    const profiled = moves.some((m) => m.type === 'G02' || m.type === 'G03' || (m.type === 'G01' && Math.abs(m.to.x - m.from.x) > 1e-6 && Math.abs(m.to.z - m.from.z) > 1e-6));
+    const hasComp = parsed.blocks.some((b) => b.gs.includes(41) || b.gs.includes(42));
+    if (profiled) {
+      const warn = !hasComp && !compApp;
+      res.push(R('comp', 'Компенсация радиуса пластины', warn ? 'warn' : 'ok', warn ? [{ text: 'Нет компенсации радиуса пластины: на дугах и конусах будет недорез или перерез. Включите G41/G42 или пересчёт в приложении (п. 3.4)' }] : []));
     }
     const st = stock || guessStock(parsed);
     // G00 не заходит в материал
@@ -211,6 +218,6 @@ export function summarize(parsed, { rapid = 10000, maxRpm = 3000 } = {}) {
 export const analyze = (text, opts = {}) => {
   const profile = opts.profile || detectProfile(text);
   const parsed = parseGcode(text, { profile, holder: opts.holder || 'rear' });
-  const checks = runChecks(parsed, { stock: opts.stock || null, chuckZ: opts.chuckZ ?? null, profile });
+  const checks = runChecks(parsed, { stock: opts.stock || null, chuckZ: opts.chuckZ ?? null, chuckMargin: opts.chuckMargin ?? 3, compApp: !!opts.compApp, profile });
   return { profile, parsed, checks, summary: summarize(parsed) };
 };
