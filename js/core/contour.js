@@ -65,7 +65,7 @@ export function buildContour(rows, { holder = 'rear', side = 'ext' } = {}) {
       const ccw = ccwOf(tags[i].arc.dir, holder);
       const c = arcCenterFromR(p, q, tags[i].arc.R, ccw);
       if (!c) { errors.push(`Точки ${i + 1}–${i + 2}: радиус дуги меньше половины хорды`); continue; }
-      segs.push({ type: 'arc', p, q, c, ccw });
+      segs.push({ type: 'arc', p, q, c, ccw, row: i });
     } else segs.push({ type: 'line', p, q });
   }
   return { segs, errors };

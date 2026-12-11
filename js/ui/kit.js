@@ -97,6 +97,7 @@ export const nn = (x) => typeof x === 'number' && Number.isFinite(x);
 export function resultsHtml(r) {
   let html = '';
   if (r.err) html += `<div class="note bad">${esc(r.err)}</div>`;
+  for (const w of r.bad || []) html += `<div class="note bad">${esc(w)}</div>`;
   for (const w of r.warn || []) html += `<div class="note warn">${esc(w)}</div>`;
   for (const w of r.ok || []) html += `<div class="note ok">${esc(w)}</div>`;
   if (r.results && r.results.length) {

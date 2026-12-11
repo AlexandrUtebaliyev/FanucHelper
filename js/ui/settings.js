@@ -34,10 +34,11 @@ export function render(root, ctx) {
     </div></section>
     <section>
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px"><h2 class="h2" style="margin:0">Инструменты</h2></div>
-      <div class="grp">${s.tools.length ? s.tools.map((t, i) => `<div class="it"><div class="x"><b><span class="mono" style="color:#F5A524">T${esc(t.t)}</span> ${esc(t.name)}</b><span>r ${esc(t.r)} · T${esc(t.tip)} · ${esc(t.type)}</span></div><button type="button" class="ib" data-deltool="${i}" aria-label="Удалить">×</button></div>`).join('') : '<div class="it"><div class="x"><span>Библиотека пуста</span></div></div>'}</div>
+      <div class="grp">${s.tools.length ? s.tools.map((t, i) => `<div class="it"><div class="x"><b><span class="mono" style="color:#F5A524">T${esc(t.t)}</span> ${esc(t.name)}</b><span>r ${esc(t.r)} · T${esc(t.tip)} · ${esc(t.type)}${t.kr ? ' · κr ' + esc(t.kr) + '°' : ''}${t.ang ? ' · пластина ' + esc(t.ang) + '°' : ''}</span></div><button type="button" class="ib" data-deltool="${i}" aria-label="Удалить">×</button></div>`).join('') : '<div class="it"><div class="x"><span>Библиотека пуста</span></div></div>'}</div>
       <div class="card pad" style="margin-top:10px"><div class="mini" style="grid-template-columns:repeat(2,minmax(0,1fr))">
         <label>Номер T (0101)<input id="tn" inputmode="numeric"></label><label>Название<input id="tname" class="inp"></label>
         <label>Радиус r<input id="tr" inputmode="decimal"></label><label>Направление вершины (1–4, 9)<input id="ttip" inputmode="numeric"></label>
+        <label>κr державки, ° (93)<input id="tkr" inputmode="decimal"></label><label>Угол пластины, ° (55, 35)<input id="tang" inputmode="decimal"></label>
         <label>Тип<select id="ttype"><option>проходной</option><option>резьбовой</option><option>канавочный</option><option>расточной</option><option>сверло</option><option>фреза</option></select></label>
       </div><button type="button" class="btn sm" id="addtool" style="margin-top:10px;width:100%">+ Добавить инструмент</button></div>
     </section>
@@ -62,7 +63,7 @@ export function render(root, ctx) {
       const tip = parseInt(q('ttip'), 10);
       if (!q('tn')) { toast('Укажите номер T'); return; }
       if (![1, 2, 3, 4, 9].includes(tip) && q('ttip') !== '') { toast('Направление вершины: 1–4 или 9 (5–8 — нет данных)'); return; }
-      store.setSettings({ tools: [...s.tools, { t: q('tn'), name: q('tname'), r: q('tr'), tip: q('ttip') || '3', type: q('ttype') }] });
+      store.setSettings({ tools: [...s.tools, { t: q('tn'), name: q('tname'), r: q('tr'), tip: q('ttip') || '3', type: q('ttype'), kr: q('tkr'), ang: q('tang') }] });
       redo();
     } else if (b.id === 'exp') {
       const data = {};
