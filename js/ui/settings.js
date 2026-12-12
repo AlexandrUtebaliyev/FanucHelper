@@ -3,6 +3,7 @@ import { esc } from './highlight.js';
 import { parseNum } from '../gcode/format.js';
 import { TOOL_TYPES, INSERT_SHAPES, normalizeTool, validateTool } from '../core/tools.js';
 import { exportBackup, parseBackup, previewOf, applyBackup, backupFileName, reminder } from '../data/backup.js';
+import { VERSION, CHANGELOG_URL } from '../version.js';
 import * as store from '../store.js';
 
 const fmtN = (n) => (Math.round(n * 100) / 100).toString();
@@ -67,6 +68,7 @@ export function render(root, ctx) {
       <label class="btn sm" style="cursor:pointer">Импорт .json<input type="file" id="imp" accept=".json,application/json" hidden></label></div>
       <div id="bk" style="margin-top:10px"></div></section>
     <p style="margin:0;font-size:12px;line-height:1.5;color:#9AA4B1">Настройки и библиотека хранятся на этом устройстве.</p>
+    <p style="margin:0;font-size:12px;color:#9AA4B1">Версия <b class="mono" style="color:#ECEFF3">${esc(VERSION)}</b> · <a href="${esc(CHANGELOG_URL)}" target="_blank" rel="noopener" style="color:#6FB3FF">CHANGELOG.md</a></p>
   </div>${navHtml('#/settings')}`;
   const redo = () => ctx.rerender();
   const storage = { read: (k, d) => store.load(k, d), write: (k, v) => store.save(k, v) };

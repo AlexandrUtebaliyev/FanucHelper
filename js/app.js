@@ -1,6 +1,7 @@
 // Роутинг по hash, инициализация.
 import { renderScreen, navHtml, topHtml } from './ui/kit.js';
 import { getSettings } from './store.js';
+import { setupUpdates, watchRegistration } from './update.js';
 
 const ROUTES = {
   '': () => import('./ui/main.js'),
@@ -70,20 +71,21 @@ window.addEventListener('hashchange', route);
 route();
 
 if ('serviceWorker' in navigator) {
-  // Новая версия: SW сам встаёт на место (skipWaiting + claim), страница при этом ещё старая — предлагаем перезагрузку
-  const hadController = !!navigator.serviceWorker.controller;
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!hadController || document.getElementById('upd')) return;
+  // п. 14.8: плашка «Доступна версия X.Y.Z → Обновить», автоперезагрузки нет
+  const show = (text, onClick) => {
     const b = document.createElement('div');
     b.id = 'upd';
     b.setAttribute('role', 'status');
     b.style.cssText = 'position:fixed;left:12px;right:12px;bottom:76px;z-index:99;display:flex;align-items:center;gap:10px;justify-content:space-between;padding:10px 14px;border-radius:12px;background:#1F3A5F;color:#ECEFF3;font-size:14px;box-shadow:0 4px 16px #0008';
-    b.innerHTML = '<span>Доступно обновление</span><button type="button" style="border:0;border-radius:8px;padding:8px 14px;background:#6FB3FF;color:#0E1013;font-weight:700">Обновить</button>';
-    b.querySelector('button').onclick = () => location.reload();
+    b.innerHTML = '<span></span><button type="button" style="border:0;border-radius:8px;padding:8px 14px;background:#6FB3FF;color:#0E1013;font-weight:700">Обновить</button>';
+    b.querySelector('span').textContent = text;
+    b.querySelector('button').onclick = onClick;
     document.body.appendChild(b);
-  });
+    return { setText: (t) => { b.querySelector('span').textContent = t; } };
+  };
+  const updates = setupUpdates(navigator.serviceWorker, { show, reload: () => location.reload() });
   navigator.serviceWorker.register('sw.js').then((reg) => {
-    const check = () => reg.update().catch(() => {});
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+    watchRegistration(reg, navigator.serviceWorker, updates);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
   }).catch(() => { /* офлайн недоступен (например, file://) */ });
 }

@@ -1,5 +1,6 @@
 // Service Worker: кэш всех файлов приложения, работа офлайн. Список ASSETS обновляется скриптом tools\\sw-list.js
-const CACHE = 'fh-vmxkhribg';
+const VERSION = '0.3.4';
+const CACHE = 'fh-v0.3.4-mxkhv53y';
 const ASSETS = [
   './',
   './css/app.css',
@@ -82,11 +83,19 @@ const ASSETS = [
   './js/ui/threadmill.js',
   './js/ui/tolerance.js',
   './js/ui/transform.js',
+  './js/update.js',
+  './js/version.js',
   './manifest.webmanifest',
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  // п. 14.8: новая версия ждёт, пока пользователь не нажмёт «Обновить» (сообщение SKIP_WAITING), чтобы не сбросить ввод
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)));
+});
+self.addEventListener('message', (e) => {
+  const t = e.data && e.data.type;
+  if (t === 'SKIP_WAITING') self.skipWaiting();
+  else if (t === 'GET_VERSION' && e.source) e.source.postMessage({ type: 'VERSION', version: VERSION });
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
