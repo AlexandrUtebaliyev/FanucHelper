@@ -29,6 +29,7 @@ const ROUTES = {
   backplotmf: () => import('./ui/backplot.js'),
   sim: () => import('./ui/simView.js'),
   settings: () => import('./ui/settings.js'),
+  passport: () => import('./ui/passport.js'),
 };
 
 const app = document.getElementById('app');

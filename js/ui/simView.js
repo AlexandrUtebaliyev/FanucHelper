@@ -8,6 +8,7 @@ import { simulate, zIndex } from '../sim/stock.js';
 import { summarize, passTable } from '../sim/summary.js';
 import { makePlayer, roughPasses, overlayPasses, SIM_LABEL } from '../sim/player.js';
 import { toolFromLibrary, gougeFromProgram, placementAt, centerLine } from '../sim/insert.js';
+import { machineOf } from '../core/machine.js';
 import * as store from '../store.js';
 
 const W = 350, H = 300, K = 2; // viewBox и множитель разрешения canvas
@@ -37,7 +38,7 @@ export function render(root, ctx) {
   let stockOpt = saved.stock && saved.stock.d ? saved.stock : null;
   if (!stockOpt && exp.passes.length && exp.passes[0].moves.length) { stockOpt = { d: exp.passes[0].moves[0].from.x, zFace: 0 }; notes.push(`Ø заготовки не задан — взят X точки старта цикла (Ø${f1(stockOpt.d)}).`); }
   const step = Number(s.simStep) > 0 ? Number(s.simStep) : 0.05;
-  const rapid = Number(s.rapidX) > 0 && Number(s.rapidZ) > 0 ? { x: Number(s.rapidX), z: Number(s.rapidZ) } : null;
+  const rapid = machineOf(s).rapid;
   const sim = stockOpt ? simulate(exp, { stock: stockOpt, step }) : null;
   const sum = sim ? summarize(sim, exp, { rapid, spindleMax: Number(s.spindleMax) || 3000 }) : null;
   const table = sum ? passTable(exp, sum) : [];

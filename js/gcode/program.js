@@ -1,6 +1,7 @@
 // Сборка программы: шапка, концовка, нумерация N, проверка номеров, экспорт. Чистые функции.
 import { comment, int, join, word, translit, pad2 } from './format.js';
 import { findTool, normalizeTool } from '../core/tools.js';
+import { clampG50 } from '../core/machine.js';
 
 export const DEFAULT_OPTS = {
   TF: { title: 'DETAL', o: 1001, tool: '0101', mode: 'g96', vc: 200, rpm: 1000, g50: 3000, ref: false },
@@ -38,7 +39,7 @@ function headerBaseTF(o, feedMode) {
 const toolCode = (t) => { must(/^\d{3,4}$/.test(String(t)), 'Инструмент T — четыре цифры, например 0101'); return String(t).padStart(4, '0'); };
 
 // Блок инструмента (п. 14.3): комментарий, T, G50 S перед G96, пуск шпинделя, СОЖ
-function toolHead(code, o, s, dec) {
+function toolHead(code, o, s, dec, warnings) {
   const raw = findTool(s.tools, code), n = raw ? normalizeTool(raw) : null;
   const lines = [];
   if (n) lines.push('(' + translit('T' + pad2(n.pos) + ' ' + n.name) + (n.r ? ' R' + n.r : '') + ')');
@@ -48,7 +49,10 @@ function toolHead(code, o, s, dec) {
     if (o.mode === 'g96') {
       const vc = n && n.vc > 0 ? n.vc : o.vc;
       must(vc > 0 && o.g50 > 0, 'Для G96 нужны Vc и ограничение G50 S (G50 всегда перед G96)');
-      lines.push('G50 S' + int(o.g50), join('G96', 'S' + int(vc), spin));
+      const g = clampG50(o.g50, s.spindleMax);
+      if (g.clamped) warnings.push({ level: 'bad', text: `G50 S${int(o.g50)} выше предела станка ${int(g.value)} — выведено G50 S${int(g.value)}` });
+      else if (!g.checked && !warnings.some((w) => w.level === 'warn')) warnings.push({ level: 'warn', text: 'Максимум оборотов не задан в паспорте станка — G50 S не ограничен (проверка не выполнена)' });
+      lines.push('G50 S' + int(g.value), join('G96', 'S' + int(vc), spin));
     } else {
       must(o.rpm > 0, 'Задайте обороты S');
       lines.push(join('G97', 'S' + int(o.rpm), spin));
@@ -66,7 +70,7 @@ function changePoint(s, dec) {
   return join('G00', word('X', Number(s.chgX), dec), word('Z', Number(s.chgZ), dec));
 }
 
-function buildTF(blocks, o, s) {
+function buildTF(blocks, o, s, warnings = []) {
   const dec = s.decimals;
   const groups = [];
   let cur = null;
@@ -79,7 +83,7 @@ function buildTF(blocks, o, s) {
   const off = s.coolOff || 'M09';
   const parts = [headerBaseTF(o, s.feedMode || 'G99')];
   groups.forEach((g, i) => {
-    parts.push(toolHead(g.code, o, s, dec), ...g.blocks.map((b) => b.lines));
+    parts.push(toolHead(g.code, o, s, dec, warnings), ...g.blocks.map((b) => b.lines));
     const tail = [off];
     if (i < groups.length - 1) { tail.push(changePoint(s, dec)); if (s.m01 !== false) tail.push('M01'); }
     parts.push(tail);
@@ -185,13 +189,17 @@ export function numberProgram(parts, { numbering = false, step = 10 } = {}) {
 }
 
 // Полная программа. blocks: [{title, lines, profile}], opts — шапка, s — настройки
-export function buildProgram(blocks, opts, s) {
+export const buildProgram = (blocks, opts, s) => buildProgramEx(blocks, opts, s).lines;
+
+// То же, с предупреждениями сборки: [{ level: 'bad' | 'warn', text }]
+export function buildProgramEx(blocks, opts, s) {
   const prof = s.profile === 'MF' ? 'MF' : 'TF';
   const foreign = blocks.filter((b) => b.profile && b.profile !== prof);
   must(!foreign.length, `Блок «${foreign[0] && foreign[0].title}» из другого профиля (${foreign[0] && foreign[0].profile}) — удалите его или переключите профиль`);
   const o = { ...DEFAULT_OPTS[prof], ...opts };
-  const parts = prof === 'MF' ? [headerMF(o, { dec: s.decimals }), ...blocks.map((b) => b.lines), footerMF(o)] : buildTF(blocks, o, s);
-  return numberProgram(parts, { numbering: !!s.numbering, step: s.numStep || 10 }).flat();
+  const warnings = [];
+  const parts = prof === 'MF' ? [headerMF(o, { dec: s.decimals }), ...blocks.map((b) => b.lines), footerMF(o)] : buildTF(blocks, o, s, warnings);
+  return { lines: numberProgram(parts, { numbering: !!s.numbering, step: s.numStep || 10 }).flat(), warnings };
 }
 
 export const toFileText = (lines) => lines.join('\r\n') + '\r\n';

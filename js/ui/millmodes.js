@@ -10,7 +10,8 @@ export function calc(p, s) {
   if (nn(p.vc) && nn(p.D) && p.D > 0) {
     S = Math.round(vcToS(p.vc, p.D));
     res.push(['S из Vc и Ø', int(S) + ' об/мин']);
-    if (S > s.spindleMax) warn.push(`S ${int(S)} выше предела шпинделя ${int(s.spindleMax)}`);
+    if (s.spindleMax > 0 && S > s.spindleMax) warn.push(`S ${int(S)} выше предела шпинделя ${int(s.spindleMax)}`);
+    else if (!(s.spindleMax > 0)) warn.push('Максимум оборотов не задан в паспорте станка — проверка не выполнена');
   } else if (nn(p.rpm) && nn(p.D) && p.D > 0) res.push(['Vc из S и Ø', fmt(sToVc(p.rpm, p.D), 1) + ' м/мин']);
   let F = NaN;
   if (nn(p.fz) && nn(p.z) && nn(S)) {

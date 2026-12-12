@@ -1,5 +1,5 @@
 // Service Worker: кэш всех файлов приложения, работа офлайн. Список ASSETS обновляется скриптом tools\\sw-list.js
-const CACHE = 'fh-vmxkfcjna';
+const CACHE = 'fh-vmxkh2yn8';
 const ASSETS = [
   './',
   './css/app.css',
@@ -15,6 +15,7 @@ const ASSETS = [
   './js/core/g73hint.js',
   './js/core/geometry.js',
   './js/core/library.js',
+  './js/core/machine.js',
   './js/core/mill/boltCircle.js',
   './js/core/mill/facing.js',
   './js/core/mill/millCutting.js',
@@ -67,6 +68,7 @@ const ASSETS = [
   './js/ui/millmodes.js',
   './js/ui/modes.js',
   './js/ui/nose.js',
+  './js/ui/passport.js',
   './js/ui/pocket.js',
   './js/ui/probing.js',
   './js/ui/program.js',

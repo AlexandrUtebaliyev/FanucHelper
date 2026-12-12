@@ -1,9 +1,12 @@
 import { topHtml, navHtml, copyText, ICONS } from './kit.js';
 import { highlight, esc } from './highlight.js';
 import { MACROS, MACRO_WARN } from '../data/macros.js';
+import { rackNotes } from '../core/machine.js';
 
-export function render(root) {
+export function render(root, ctx) {
+  const note = rackNotes(ctx && ctx.settings ? ctx.settings : {}).macro;
   root.innerHTML = `${topHtml('Макросы G65', 'Custom Macro B', 'mac')}<div class="page">
+    ${note ? `<div class="note warn"><b>${esc(note)}</b> Флаг — «Паспорт станка и стойки».</div>` : ''}
     <div class="note warn"><div>${MACRO_WARN.map((w) => `<div>• ${esc(w)}</div>`).join('')}</div></div>
     ${MACROS.map((m, i) => `<section class="grp" style="padding-bottom:12px">
       <div class="it" style="border-bottom:0"><div class="x"><b><span class="mono" style="color:#F5A524">${m.id}</span> ${esc(m.title)}</b><span>вызов через G65 P${m.id.slice(1)}</span></div></div>

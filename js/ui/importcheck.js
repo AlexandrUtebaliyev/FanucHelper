@@ -1,4 +1,5 @@
 // Импорт и проверка чужой программы (п. 11.3)
+import { machineOf } from '../core/machine.js';
 import { topHtml, navHtml, toast, segHtml, ICONS } from './kit.js';
 import { highlightLine, esc } from './highlight.js';
 import { analyze, detectProfile, worst } from '../gcode/check.js';
@@ -37,7 +38,7 @@ export function render(root, ctx) {
     const prof = st.prof === 'auto' ? detectProfile(st.text) : st.prof;
     if (!prof) { $('#out').innerHTML = '<div class="note warn"><b>Профиль не определён.</b> В программе нет признаков, отличающих 0i-TF от 0i-MF (G73, G76, G90, G92, G98, G99 значат разное). Выберите 0i-TF или 0i-MF над текстом и нажмите «Проверить».</div>'; return; }
     const sd = parseNum(st.stock);
-    st.res = analyze(st.text, { profile: prof, holder: s.holder, chuckZ: s.chuckZ, chuckMargin: s.chuckMargin, compApp: s.compMode === 'app', g71t2: !!s.g71t2Checked, tools: s.tools, holderW: Number(s.holderW) || 25, stock: prof === 'TF' && Number.isFinite(sd) ? { d: sd, zFace: 0 } : null });
+    st.res = analyze(st.text, { profile: prof, holder: s.holder, chuckZ: s.chuckZ, chuckMargin: s.chuckMargin, compApp: s.compMode === 'app', g71t2: !!s.g71t2Checked, tools: s.tools, holderW: Number(s.holderW) || 25, machine: machineOf(s), stock: prof === 'TF' && Number.isFinite(sd) ? { d: sd, zFace: 0 } : null });
     const r = st.res;
     const marks = lineMarks(r.checks);
     const lines = st.text.split(/\r?\n/);

@@ -3,6 +3,7 @@ import { parseGcode } from './parse.js';
 import { dist } from '../core/geometry.js';
 import { expandProgram } from '../sim/expand.js';
 import { gougeFromProgram, toolFromLibrary } from '../sim/insert.js';
+import { toolPosition } from '../core/tools.js';
 
 const R = (id, title, level, items = [], extra = {}) => ({ id, title, level, items, ...extra });
 const fmt3 = (n) => (Math.round(n * 1000) / 1000).toString();
@@ -24,7 +25,7 @@ export function guessStock(parsed) {
   return null;
 }
 
-export function runChecks(parsed, { stock = null, chuckZ = null, chuckMargin = 3, compApp = false, g71t2 = false, profile = parsed.profile, tools = null, holderW = 25 } = {}) {
+export function runChecks(parsed, { stock = null, chuckZ = null, chuckMargin = 3, compApp = false, g71t2 = false, profile = parsed.profile, tools = null, holderW = 25, machine = {} } = {}) {
   const TF = profile !== 'MF';
   const res = [];
   const moves = parsed.moves;
@@ -126,6 +127,28 @@ export function runChecks(parsed, { stock = null, chuckZ = null, chuckMargin = 3
       if (b.moveIdx.some((i) => moves[i].type !== 'G00')) { cut = true; retracted = false; }
     }
     if (parsed.tools.length > 1) res.push(R('toolchg', 'Смена инструмента с отводом', tc.length ? 'warn' : 'ok', tc));
+    // п. 14.6: номера T не выше числа позиций револьвера
+    if (parsed.tools.length) {
+      if (machine.turretPos > 0) {
+        const bad = [];
+        for (const b of parsed.blocks) {
+          const t = b.words.find((w) => w.l === 'T');
+          const p = t ? toolPosition(t.v) : NaN;
+          if (t && p > machine.turretPos) bad.push({ line: b.line, text: `T${t.v}: позиция ${p} больше числа позиций револьвера (${machine.turretPos})` });
+        }
+        res.push(R('turret', 'T в пределах позиций револьвера', bad.length ? 'bad' : 'ok', bad));
+      } else res.push(R('turret', 'T в пределах позиций револьвера', 'warn', [{ text: 'Число позиций револьвера не задано в паспорте станка — проверка не выполнена' }], { skipped: true }));
+    }
+    // п. 14.6: ходы X и Z (оценка по перемещениям программы: наибольший Ø и размах Z)
+    if (moves.length) {
+      if (machine.travelX > 0 || machine.travelZ > 0) {
+        const xs = moves.flatMap((m) => [m.from.x, m.to.x]), zs = moves.flatMap((m) => [m.from.z, m.to.z]);
+        const maxX = Math.max(...xs), span = Math.max(...zs) - Math.min(...zs), bad = [];
+        if (machine.travelX > 0 && maxX > machine.travelX + 1e-6) { const m = moves.find((q) => Math.max(q.from.x, q.to.x) > machine.travelX); bad.push({ line: m.line, text: `Ø${fmt3(maxX)} больше хода по X (${machine.travelX})` }); }
+        if (machine.travelZ > 0 && span > machine.travelZ + 1e-6) bad.push({ line: moves[0].line, text: `Размах по Z ${fmt3(span)} больше хода по Z (${machine.travelZ})` });
+        res.push(R('travel', 'Ходы X и Z станка', bad.length ? 'bad' : 'ok', bad));
+      } else res.push(R('travel', 'Ходы X и Z станка', 'warn', [{ text: 'Ходы X и Z не заданы в паспорте станка — проверка не выполнена' }], { skipped: true }));
+    }
     // п. 13.3: геометрический зарез пластиной и державкой по готовому контуру (G70); нужна библиотека инструментов с κr и углом пластины
     if (tools && tools.length && parsed.cycles.some((c) => c.code === 'G70')) {
       const exp = expandProgram(parsed, { stock });
@@ -194,6 +217,17 @@ export function runChecks(parsed, { stock = null, chuckZ = null, chuckMargin = 3
       res.push(R('g00', 'G00 не заходит в заготовку', bad.length ? 'bad' : 'ok', bad));
     }
   }
+  // п. 14.6: числа без десятичной точки зависят от параметра стойки (DPI)
+  const nodot = [];
+  for (const b of parsed.blocks) {
+    const code = (b.raw || '').replace(/\([^)]*\)/g, '').replace(/;.*/, '');
+    for (const m of code.matchAll(/(?<![A-Z])([XYZUWIJKR])(-?\d+)(?![\d.])/g)) nodot.push({ line: b.line, text: `${m[1]}${m[2]} — число без точки` });
+  }
+  if (nodot.length) {
+    const dpi = machine.dpi || 'unknown';
+    if (dpi === 'mm') res.push(R('nodot', 'Числа без точки', 'ok', []));
+    else res.push(R('nodot', 'Числа без точки', 'warn', [...nodot.slice(0, 5), { text: dpi === 'um' ? 'По паспорту стойка читает число без точки в микронах: убедитесь, что программа писалась так же, приложение всегда выводит точку' : 'Как стойка читает число без точки, в паспорте не указано — проверка не выполнена (сверить по руководству параметров 0i-F)' }], dpi === 'um' ? {} : { skipped: true }));
+  }
   return res;
 }
 
@@ -243,6 +277,6 @@ export const analyze = (text, opts = {}) => {
   const profile = opts.profile || detectProfile(text);
   if (!profile) return { profile: null, undetermined: true, parsed: null, checks: [], summary: null };
   const parsed = parseGcode(text, { profile, holder: opts.holder || 'rear' });
-  const checks = runChecks(parsed, { stock: opts.stock || null, chuckZ: opts.chuckZ ?? null, chuckMargin: opts.chuckMargin ?? 3, compApp: !!opts.compApp, g71t2: !!opts.g71t2, profile, tools: opts.tools || null, holderW: opts.holderW > 0 ? opts.holderW : 25 });
+  const checks = runChecks(parsed, { stock: opts.stock || null, chuckZ: opts.chuckZ ?? null, chuckMargin: opts.chuckMargin ?? 3, compApp: !!opts.compApp, g71t2: !!opts.g71t2, profile, tools: opts.tools || null, holderW: opts.holderW > 0 ? opts.holderW : 25, machine: opts.machine || {} });
   return { profile, parsed, checks, summary: summarize(parsed) };
 };

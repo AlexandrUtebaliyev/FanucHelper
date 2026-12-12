@@ -23,7 +23,7 @@ function pathPoints(m, h) {
 export function moveTime(m, opts = {}) {
   if (m.type === 'G00') {
     const r = opts.rapid;
-    if (!r || !(r.x > 0) || !(r.z > 0)) return { sec: 0, note: 'ускоренная подача не задана в настройках — G00 не учитывается' };
+    if (!r || !(r.x > 0) || !(r.z > 0)) return { sec: 0, note: 'ускоренные подачи не заданы в паспорте станка — время G00 не учтено' };
     return { sec: 60 * Math.max(Math.abs(m.to.x - m.from.x) / r.x, Math.abs(m.to.z - m.from.z) / r.z) };
   }
   if (!(m.f > 0)) return { sec: 0, note: 'нет подачи F' };

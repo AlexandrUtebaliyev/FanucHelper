@@ -1,7 +1,8 @@
 // Сборщик программы (п. 3.10): блоки из экранов расчёта + автоматические шапка и концовка
+import { machineOf } from '../core/machine.js';
 import { topHtml, navHtml, copyText, toast, ICONS, segHtml, disclaimerHtml } from './kit.js';
 import { highlight, esc } from './highlight.js';
-import { buildProgram, DEFAULT_OPTS, duplicateN, toFileText, fileName, safeTitle } from '../gcode/program.js';
+import { buildProgramEx, DEFAULT_OPTS, duplicateN, toFileText, fileName, safeTitle } from '../gcode/program.js';
 import { analyze, worst } from '../gcode/check.js';
 import { parseNum } from '../gcode/format.js';
 import { newItem } from '../core/library.js';
@@ -18,9 +19,9 @@ export function stockFromBlocks(blocks) {
 }
 
 export function assemble(blocks, opts, s) {
-  const lines = buildProgram(blocks, opts, s);
+  const { lines, warnings } = buildProgramEx(blocks, opts, s);
   const dup = duplicateN(lines);
-  return { lines, dup };
+  return { lines, dup, warnings };
 }
 
 export function render(root, ctx) {
@@ -63,9 +64,10 @@ export function render(root, ctx) {
   function checks() {
     const parts = [];
     if (current.dup && current.dup.length) parts.push(`<div class="note bad"><b>Повторяются номера N: ${[...new Set(current.dup.map((d) => 'N' + d.n))].join(', ')}.</b> G70 P.. Q.. найдёт первый кадр с этим номером — программа пойдёт не по тому контуру. Номера в блоках пересчитываются сквозной нумерацией: проверьте посторонние блоки с собственными N.</div>`);
+    for (const w of current.warnings || []) parts.push(`<div class="note ${w.level === 'bad' ? 'bad' : 'warn'}"><b>${esc(w.text)}</b></div>`);
     if (!blocks.length) parts.push('<div class="note info">Блоков пока нет: нажмите «В программу» на экранах расчёта.</div>');
     const stock = stockFromBlocks(blocks);
-    const a = analyze(current.lines.join('\n'), { profile: prof, holder: s.holder, chuckZ: s.chuckZ, chuckMargin: s.chuckMargin, compApp: s.compMode === 'app', g71t2: !!s.g71t2Checked, tools: s.tools, holderW: Number(s.holderW) || 25, stock });
+    const a = analyze(current.lines.join('\n'), { profile: prof, holder: s.holder, chuckZ: s.chuckZ, chuckMargin: s.chuckMargin, compApp: s.compMode === 'app', g71t2: !!s.g71t2Checked, tools: s.tools, holderW: Number(s.holderW) || 25, machine: machineOf(s), stock });
     if (prof === 'TF' && blocks.length) {
       if (stock) parts.push(`<div class="note ok">Ø заготовки ${stock.d} взят из конструктора контура${stock.length ? ', длина ' + stock.length : ''}.</div>`);
       else if (a.checks.some((c) => c.id === 'g00' && c.note)) parts.push('<div class="note warn">Ø взят из точки подвода: в блоках нет метаданных заготовки (добавьте контур заново кнопкой «В программу»).</div>');

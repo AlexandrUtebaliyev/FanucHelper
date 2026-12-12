@@ -23,7 +23,7 @@ export function calc(p, s) {
       lines.push(s.profile === 'MF' ? `G10 L${L} P${n} R${nums[0]}` : `G10 L${L} P${n} X${nums[0]}${nums[1] !== undefined ? ' Z' + nums[1] : ''}`);
     }
     if (!lines.length) return { err: 'Введите строки: номер коррекции и значение', beta: true };
-    return { warn: ['БЕТА: формат G10 для коррекций инструмента не проверен на станке. Сверьте код L и слова с руководством 0i-F, сначала выполните в MDI для одной коррекции.'], results: [['Строк', String(lines.length)]], code: lines, tag: 'G10', title: 'G10 коррекции (бета)' };
+    return { warn: s.g10Checked ? [] : ['БЕТА: формат G10 для коррекций инструмента не проверен на станке (паспорт стойки). Сверьте код L и слова с руководством 0i-F, сначала выполните в MDI для одной коррекции.'], results: [['Строк', String(lines.length)]], code: lines, tag: 'G10', title: 'G10 коррекции (бета)' };
   }
   const D = p.probeD;
   if (!nn(D) || D <= 0) return { err: 'Укажите Ø щупа' };

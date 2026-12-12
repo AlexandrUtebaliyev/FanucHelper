@@ -1,4 +1,5 @@
 // Проверка траектории (раздел 10): рисует G-код, выданный генератором, покадрово.
+import { machineOf } from '../core/machine.js';
 import { topHtml, navHtml, ICONS, disclaimerHtml } from './kit.js';
 import { highlightLine, esc } from './highlight.js';
 import { analyze, worst } from '../gcode/check.js';
@@ -48,7 +49,7 @@ export function render(root, ctx) {
   }
   const text = saved.lines.join('\n');
   const stock = saved.stock || (profile === 'MF' ? null : null);
-  const an = analyze(text, { profile, holder: s.holder, stock, chuckZ: s.chuckZ, chuckMargin: s.chuckMargin, compApp: s.compMode === 'app', g71t2: !!s.g71t2Checked, tools: s.tools, holderW: Number(s.holderW) || 25 });
+  const an = analyze(text, { profile, holder: s.holder, stock, chuckZ: s.chuckZ, chuckMargin: s.chuckMargin, compApp: s.compMode === 'app', g71t2: !!s.g71t2Checked, tools: s.tools, holderW: Number(s.holderW) || 25, machine: machineOf(s) });
   const { parsed, checks } = an;
   const n = parsed.moves.length;
   let { view, paths } = bpView(an, st);

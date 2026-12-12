@@ -10,7 +10,8 @@ export function calc(p, s) {
   if (nn(p.vc) && nn(p.D) && p.D > 0) {
     S = vcToS(p.vc, p.D);
     res.push(['S из Vc и Ø', int(S) + ' об/мин']);
-    if (S > smax) warn.push(`Расчётные обороты ${int(S)} выше предела ${int(smax)} — ограничьте G50`);
+    if (smax > 0 && S > smax) warn.push(`Расчётные обороты ${int(S)} выше предела ${int(smax)} — ограничьте G50`);
+    else if (!(smax > 0)) warn.push('Максимум оборотов не задан в паспорте станка — проверка не выполнена');
   }
   if (nn(p.rpm) && nn(p.D) && p.D > 0) res.push(['Vc из S и Ø', fmt(sToVc(p.rpm, p.D), 1) + ' м/мин']);
   const Sx = nn(p.rpm) ? p.rpm : S;
