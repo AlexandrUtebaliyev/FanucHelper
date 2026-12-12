@@ -2,6 +2,7 @@
 // Плоскость полупрофиля: x = Z, y = радиус. Инструмент стоит снаружи детали (y больше профиля), корпус — со стороны +Z и вверх от острия,
 // как у правого проходного резца, идущего к патрону. Передняя кромка идёт под углом 180° − κr от +Z, задняя — на угол пластины ниже.
 import { arcPoints } from '../core/geometry.js';
+import { normalizeTool } from '../core/tools.js';
 
 const DEG = Math.PI / 180;
 export const INSERT_ANGLE = { C: 80, D: 55, V: 35, T: 60, W: 80 };
@@ -16,11 +17,11 @@ export function toolFromLibrary(tools, T) {
   if (!Array.isArray(tools) || T === null || T === undefined) return null;
   const n = Number(T);
   const keys = [n, Math.floor(n / 100)];
-  const t = tools.find((x) => keys.includes(parseInt(x.t, 10)));
-  if (!t) return null;
-  const kr = num(t.kr), ang = num(t.ang), r = num(t.r);
-  if (!Number.isFinite(kr) || !Number.isFinite(ang)) return null;
-  return { t: t.t, name: t.name, kr, ang, r: Number.isFinite(r) ? r : 0, tip: parseInt(t.tip, 10) || 3, shape: t.shape };
+  const raw = tools.find((x) => keys.includes(parseInt(x.t, 10)));
+  if (!raw) return null;
+  const t = normalizeTool(raw);
+  if (t.kr === null || (t.shape !== 'R' && t.ang === null)) return null;
+  return { t: t.t, name: t.name, kr: t.kr, ang: t.ang ?? 0, r: t.r ?? 0, tip: t.tip, shape: t.shape || undefined, holderW: t.holderW > 0 ? t.holderW : undefined };
 }
 
 export function polyArea(pts) {
@@ -134,7 +135,8 @@ function cornerSamples(pts, r) {
 const centerOf = ({ p, t }, r) => ({ x: p.x + r * t.y, y: p.y - r * t.x });
 
 // Проверка: пластина идёт по путям paths (массивы точек острия) вдоль готового контура contour (ломаная)
-export function gougeAlong(contour, paths, tool, { holderW = 25, holderLen = 60, holderGap = 0, step = 0.5 } = {}) {
+export function gougeAlong(contour, paths, tool, { holderW: hw0 = 25, holderLen = 60, holderGap = 0, step = 0.5 } = {}) {
+  const holderW = tool.holderW > 0 ? tool.holderW : hw0;
   const dense = densify(contour, 0.1);
   const hits = [];
   let checked = 0;
@@ -215,7 +217,8 @@ function onMove(m, h) {
 }
 
 // Положение пластины и державки в конце хода m (для рисования): { c, insert, holder }
-export function placementAt(tool, m, { holderW = 25, holderLen = 60, holderGap = 0 } = {}) {
+export function placementAt(tool, m, { holderW: hw0 = 25, holderLen = 60, holderGap = 0 } = {}) {
+  const holderW = tool.holderW > 0 ? tool.holderW : hw0;
   const pts = movePoints(m), a = pts[pts.length - 2], b = pts[pts.length - 1], L = Math.hypot(b.x - a.x, b.y - a.y);
   if (!(L > 1e-9)) return null;
   const c = centerOf({ p: b, t: { x: (b.x - a.x) / L, y: (b.y - a.y) / L } }, tool.r || 0);

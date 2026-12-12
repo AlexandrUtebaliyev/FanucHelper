@@ -24,6 +24,7 @@ export const DEFAULT_SETTINGS = {
   simVerified: false,   // симуляция по проходам сверена со стойкой (п. 13, ставится вручную)
   rapidX: null,         // ускоренная подача по X, мм/мин (по диаметру); пусто — G00 не учитывается во времени
   rapidZ: null,         // ускоренная подача по Z, мм/мин
+  turretPos: null,      // число позиций револьвера (паспорт станка, п. 14.6); null — проверка T не выполняется
   holderW: 25,          // условная ширина державки для проверки зарезов, мм
   simStep: 0.05,        // шаг растра заготовки в симуляции, мм
   spindleMax: 3000,     // предел оборотов, об/мин
@@ -31,7 +32,7 @@ export const DEFAULT_SETTINGS = {
   numbering: false, numStep: 10,
   homeXY: false,        // MF: G28 X0 Y0 в концовке
   anchor: 'left',       // G75: точка привязки пластины left | right
-  tools: [],            // {t, name, r, tip, type}
+  tools: [],            // {t, name, type, shape, r, kr, tip, width, dia, holderW, spindle, vc, f} — п. 14.2
 };
 export const getSettings = () => ({ ...DEFAULT_SETTINGS, ...load('settings', {}) });
 export const setSettings = (patch) => save('settings', { ...getSettings(), ...patch });

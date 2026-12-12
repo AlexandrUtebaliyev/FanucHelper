@@ -1,7 +1,15 @@
 import { navHtml, topHtml, segHtml, toast } from './kit.js';
 import { esc } from './highlight.js';
 import { parseNum } from '../gcode/format.js';
+import { TOOL_TYPES, INSERT_SHAPES, normalizeTool, validateTool } from '../core/tools.js';
 import * as store from '../store.js';
+
+const fmtN = (n) => (Math.round(n * 100) / 100).toString();
+const toolRow = (t, i) => {
+  const n = normalizeTool(t);
+  const bits = [`r ${esc(t.r ?? '')}`, `T${esc(n.tip)}`, esc(n.type), n.shape ? `${n.shape}${n.ang ? ' ' + n.ang + '°' : ''}` : '', n.kr !== null ? `κr ${fmtN(n.kr)}°` : '', n.aux !== null ? `задн. ${fmtN(n.aux)}°` : '', n.width ? `ширина ${fmtN(n.width)}` : '', n.dia ? `Ø${fmtN(n.dia)}` : '', n.holderW ? `державка ${fmtN(n.holderW)}` : '', n.spindle, n.vc ? `Vc ${fmtN(n.vc)}` : '', n.f ? `f ${fmtN(n.f)}` : ''].filter(Boolean);
+  return `<div class="it"><div class="x"><b><span class="mono" style="color:#F5A524">T${esc(t.t)}</span> ${esc(t.name)}</b><span>${bits.join(' · ')}</span></div><button type="button" class="ib" data-deltool="${i}" aria-label="Удалить">×</button></div>`;
+};
 
 const seg = (k, options, v) => segHtml({ k, options }, { [k]: v });
 const item = (title, sub, control) => `<div class="it"><div class="x"><b>${title}</b><span>${sub}</span></div>${control}</div>`;
@@ -30,6 +38,7 @@ export function render(root, ctx) {
       ${item('Симуляция сверена со стойкой', 'Порядок отводов и подходов между проходами G71/G73 взят из описания цикла, а не со станка. Включайте, только когда сравнили графику стойки на одной детали', `<button type="button" class="tg ${s.simVerified ? 'on' : ''}" data-tog="simVerified">${s.simVerified ? 'Да' : 'Нет'}</button>`)}
       ${item('Ускоренная подача X, мм/мин', 'По диаметру, как в программе. Пусто — G00 не учитывается во времени', numInput('rapidX', s.rapidX ?? ''))}
       ${item('Ускоренная подача Z, мм/мин', 'Пусто — G00 не учитывается во времени', numInput('rapidZ', s.rapidZ ?? ''))}
+      ${item('Число позиций револьвера', 'Для проверки номера T в библиотеке инструментов; пусто — проверка не выполняется. Берётся из паспорта станка', numInput('turretPos', s.turretPos ?? '', 70))}
       ${item('Ширина державки, мм', 'Условный прямоугольник для проверки зарезов пластиной и державкой (п. 13.3); по умолчанию 25', numInput('holderW', s.holderW, 90))}
       ${item('Шаг растра заготовки, мм', 'Меньше — точнее остаток и дольше расчёт; по умолчанию 0.05', numInput('simStep', s.simStep, 90))}
     </div></section>
@@ -42,13 +51,18 @@ export function render(root, ctx) {
     </div></section>
     <section>
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px"><h2 class="h2" style="margin:0">Инструменты</h2></div>
-      <div class="grp">${s.tools.length ? s.tools.map((t, i) => `<div class="it"><div class="x"><b><span class="mono" style="color:#F5A524">T${esc(t.t)}</span> ${esc(t.name)}</b><span>r ${esc(t.r)} · T${esc(t.tip)} · ${esc(t.type)}${t.kr ? ' · κr ' + esc(t.kr) + '°' : ''}${t.ang ? ' · пластина ' + esc(t.ang) + '°' : ''}</span></div><button type="button" class="ib" data-deltool="${i}" aria-label="Удалить">×</button></div>`).join('') : '<div class="it"><div class="x"><span>Библиотека пуста</span></div></div>'}</div>
+      <div class="grp">${s.tools.length ? s.tools.map((t, i) => toolRow(t, i)).join('') : '<div class="it"><div class="x"><span>Библиотека пуста</span></div></div>'}</div>
       <div class="card pad" style="margin-top:10px"><div class="mini" style="grid-template-columns:repeat(2,minmax(0,1fr))">
-        <label>Номер T (0101)<input id="tn" inputmode="numeric"></label><label>Название<input id="tname" class="inp"></label>
-        <label>Радиус r<input id="tr" inputmode="decimal"></label><label>Направление вершины (1–4, 9)<input id="ttip" inputmode="numeric"></label>
-        <label>κr державки, ° (93)<input id="tkr" inputmode="decimal"></label><label>Угол пластины, ° (55, 35)<input id="tang" inputmode="decimal"></label>
-        <label>Тип<select id="ttype"><option>проходной</option><option>резьбовой</option><option>канавочный</option><option>расточной</option><option>сверло</option><option>фреза</option></select></label>
-      </div><button type="button" class="btn sm" id="addtool" style="margin-top:10px;width:100%">+ Добавить инструмент</button></div>
+        <label>Позиция и коррекция (T0101)<input id="tn" inputmode="numeric"></label><label>Название<input id="tname" class="inp"></label>
+        <label>Тип<select id="ttype">${TOOL_TYPES.map((x) => `<option>${x}</option>`).join('')}</select></label>
+        <label>Форма пластины<select id="tshape"><option value="">—</option>${Object.entries(INSERT_SHAPES).map(([k, a]) => `<option value="${k}">${k}${a ? ' ' + a + '°' : ' круглая'}</option>`).join('')}</select></label>
+        <label>r вершины, мм<input id="tr" inputmode="decimal" list="rlist"><datalist id="rlist"><option>0.2<option>0.4<option>0.8<option>1.2<option>1.6</datalist></label><label>Направление вершины (1–4, 9)<input id="ttip" inputmode="numeric"></label>
+        <label>κr державки, ° (93)<input id="tkr" inputmode="decimal"></label><label>Ширина державки, мм<input id="thold" inputmode="decimal" placeholder="${esc(s.holderW)}"></label>
+        <label>Ширина пластины (канавочные), мм<input id="twidth" inputmode="decimal"></label><label>Ø сверла, мм<input id="tdia" inputmode="decimal"></label>
+        <label>Шпиндель<select id="tspin"><option>M03</option><option>M04</option></select></label><label>Vc по умолчанию, м/мин<input id="tvc" inputmode="decimal"></label>
+        <label>f по умолчанию, мм/об<input id="tf" inputmode="decimal"></label>
+      </div><div id="tmsg" style="font-size:12px;color:#9AA4B1;margin-top:8px">Задний вспомогательный угол считается сам: 180° − κr − угол пластины.</div>
+      <button type="button" class="btn sm" id="addtool" style="margin-top:10px;width:100%">+ Добавить инструмент</button></div>
     </section>
     <section><h2 class="h2">Резервная копия</h2><div class="btns">
       <button class="btn sm" type="button" id="exp">Экспорт .json</button>
@@ -68,10 +82,10 @@ export function render(root, ctx) {
     else if (b.dataset.deltool) { const t = s.tools.slice(); t.splice(+b.dataset.deltool, 1); store.setSettings({ tools: t }); redo(); }
     else if (b.id === 'addtool') {
       const q = (id) => root.querySelector('#' + id).value;
-      const tip = parseInt(q('ttip'), 10);
-      if (!q('tn')) { toast('Укажите номер T'); return; }
-      if (![1, 2, 3, 4, 9].includes(tip) && q('ttip') !== '') { toast('Направление вершины: 1–4 или 9 (5–8 — нет данных)'); return; }
-      store.setSettings({ tools: [...s.tools, { t: q('tn'), name: q('tname'), r: q('tr'), tip: q('ttip') || '3', type: q('ttype'), kr: q('tkr'), ang: q('tang') }] });
+      const rec = { t: q('tn').trim(), name: q('tname'), type: q('ttype'), shape: q('tshape'), r: q('tr'), tip: q('ttip') || '3', kr: q('tkr'), holderW: q('thold'), width: q('twidth'), dia: q('tdia'), spindle: q('tspin'), vc: q('tvc'), f: q('tf') };
+      const v = validateTool(rec, { positions: s.turretPos });
+      if (!v.ok) { toast(v.errors[0]); return; }
+      store.setSettings({ tools: [...s.tools, rec] });
       redo();
     } else if (b.id === 'exp') {
       const data = {};
@@ -83,10 +97,14 @@ export function render(root, ctx) {
     }
   };
   root.onchange = async (e) => {
+    if (e.target.id === 'tkr' || e.target.id === 'tshape') {
+      const n = normalizeTool({ t: '1', kr: root.querySelector('#tkr').value, shape: root.querySelector('#tshape').value });
+      root.querySelector('#tmsg').textContent = n.aux === null ? 'Задний вспомогательный угол = 180° − κr − угол пластины; заполните κr и форму.' : `Задний вспомогательный угол: ${fmtN(n.aux)}° (180° − κr ${fmtN(n.kr)}° − пластина ${n.ang}°)`;
+    }
     const n = e.target.dataset && e.target.dataset.num;
     if (n) {
       const v = parseNum(e.target.value);
-      store.setSettings({ [n]: Number.isFinite(v) ? v : (['chuckZ', 'rapidX', 'rapidZ'].includes(n) ? null : s[n]) });
+      store.setSettings({ [n]: Number.isFinite(v) ? v : (['chuckZ', 'rapidX', 'rapidZ', 'turretPos'].includes(n) ? null : s[n]) });
       toast('Сохранено');
     }
     if (e.target.id === 'imp' && e.target.files[0]) {
