@@ -115,6 +115,13 @@ export function parseGcode(text, { profile = 'TF', holder = 'rear' } = {}) {
     }
 
     // ---- MF ----
+    if (gs.includes(92)) { // п. 14.5: на MF G92 — установка системы координат, не перемещение и не резьбовой цикл
+      const p = st.pos ? clone(st.pos) : { x: 0, y: 0, z: 0 };
+      for (const a of ['X', 'Y', 'Z']) if (has(ws, a)) p[a.toLowerCase()] = get(ws, a);
+      st.pos = p;
+      blk.flags.push('wcs');
+      return;
+    }
     const axes = ['X', 'Y', 'Z'];
     const anyAxis = axes.some((a) => has(ws, a));
     if (st.cycle && (anyAxis || has(ws, 'R'))) {

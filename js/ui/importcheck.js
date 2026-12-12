@@ -35,6 +35,7 @@ export function render(root, ctx) {
     persist();
     if (!st.text.trim()) { $('#out').innerHTML = '<div class="note bad">Программа пустая</div>'; return; }
     const prof = st.prof === 'auto' ? detectProfile(st.text) : st.prof;
+    if (!prof) { $('#out').innerHTML = '<div class="note warn"><b>Профиль не определён.</b> В программе нет признаков, отличающих 0i-TF от 0i-MF (G73, G76, G90, G92, G98, G99 значат разное). Выберите 0i-TF или 0i-MF над текстом и нажмите «Проверить».</div>'; return; }
     const sd = parseNum(st.stock);
     st.res = analyze(st.text, { profile: prof, holder: s.holder, chuckZ: s.chuckZ, chuckMargin: s.chuckMargin, compApp: s.compMode === 'app', g71t2: !!s.g71t2Checked, tools: s.tools, holderW: Number(s.holderW) || 25, stock: prof === 'TF' && Number.isFinite(sd) ? { d: sd, zFace: 0 } : null });
     const r = st.res;

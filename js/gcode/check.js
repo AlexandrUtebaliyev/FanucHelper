@@ -199,18 +199,20 @@ export function runChecks(parsed, { stock = null, chuckZ = null, chuckMargin = 3
 
 export const worst = (checks) => (checks.some((c) => c.level === 'bad') ? 'bad' : checks.some((c) => c.level === 'warn') ? 'warn' : 'ok');
 
-// Профиль по тексту: U/W, G71, T0101 — TF; G43 H, G54, M06, G81 — MF
+// Профиль по тексту: U/W, G71/G72, T0101 — TF; G43 H, G54, M06, G81 — MF.
+// Коды с разным смыслом (G73, G76, G90, G92, G98, G99) не используются (п. 14.5). Нет признаков или ничья — null («не определён»)
 export function detectProfile(text) {
   const t = String(text).toUpperCase();
   let tf = 0, mf = 0;
-  if (/\b[UW]-?\d/.test(t)) tf++;
-  if (/\bG7[0-6]\b/.test(t) && /\bG7[12]\b/.test(t)) tf += 2;
+  const amb = /\bG(?:73|76|90|92|98|99)\b/;
+  if (t.split(/\r?\n/).some((l) => !amb.test(l) && /\b[UW]-?\d/.test(l))) tf++;
+  if (/\bG7[12]\b/.test(t)) tf += 2;
   if (/\bT\d{4}\b/.test(t)) tf++;
   if (/\bG43\b.*\bH\d/.test(t)) mf++;
   if (/\bG5[4-9]\b/.test(t)) mf++;
   if (/\bM0?6\b/.test(t)) mf++;
   if (/\bG8[1-9]\b/.test(t)) mf++;
-  return mf > tf ? 'MF' : 'TF';
+  return tf === mf ? null : mf > tf ? 'MF' : 'TF';
 }
 
 // Оценка времени, мин. rapid — быстрый ход, мм/мин. maxRpm — если G96 без G50.
@@ -239,6 +241,7 @@ export function summarize(parsed, { rapid = 10000, maxRpm = 3000 } = {}) {
 
 export const analyze = (text, opts = {}) => {
   const profile = opts.profile || detectProfile(text);
+  if (!profile) return { profile: null, undetermined: true, parsed: null, checks: [], summary: null };
   const parsed = parseGcode(text, { profile, holder: opts.holder || 'rear' });
   const checks = runChecks(parsed, { stock: opts.stock || null, chuckZ: opts.chuckZ ?? null, chuckMargin: opts.chuckMargin ?? 3, compApp: !!opts.compApp, g71t2: !!opts.g71t2, profile, tools: opts.tools || null, holderW: opts.holderW > 0 ? opts.holderW : 25 });
   return { profile, parsed, checks, summary: summarize(parsed) };
