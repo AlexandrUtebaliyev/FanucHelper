@@ -1,5 +1,6 @@
 // Сборка программы: шапка, концовка, нумерация N, проверка номеров, экспорт. Чистые функции.
 import { comment, int, join, word, translit, pad2 } from './format.js';
+import { findTool, normalizeTool } from '../core/tools.js';
 
 export const DEFAULT_OPTS = {
   TF: { title: 'DETAL', o: 1001, tool: '0101', mode: 'g96', vc: 200, rpm: 1000, g50: 3000, ref: false },
@@ -26,6 +27,68 @@ export function headerTF(o, { feedMode = 'G99', dec = 3 } = {}) {
   void dec;
   return lines;
 }
+// Шапка без вызова инструмента (п. 14.3): %, O####, комментарий, G21 G40 G99, G28 (опц.)
+function headerBaseTF(o, feedMode) {
+  must(Number.isFinite(o.o) && o.o > 0 && o.o < 10000, 'Номер программы O — от 1 до 9999');
+  const lines = ['%', join('O' + String(Math.round(o.o)).padStart(4, '0'), comment(o.title)), join('G21', 'G40', feedMode)];
+  if (o.ref) lines.push('G28 U0. W0.');
+  return lines;
+}
+
+const toolCode = (t) => { must(/^\d{3,4}$/.test(String(t)), 'Инструмент T — четыре цифры, например 0101'); return String(t).padStart(4, '0'); };
+
+// Блок инструмента (п. 14.3): комментарий, T, G50 S перед G96, пуск шпинделя, СОЖ
+function toolHead(code, o, s, dec) {
+  const raw = findTool(s.tools, code), n = raw ? normalizeTool(raw) : null;
+  const lines = [];
+  if (n) lines.push('(' + translit('T' + pad2(n.pos) + ' ' + n.name) + (n.r ? ' R' + n.r : '') + ')');
+  lines.push('T' + code);
+  const spin = n && n.spindle ? n.spindle : 'M03';
+  if (!n || !['сверло', 'центровка'].includes(n.type)) {
+    if (o.mode === 'g96') {
+      const vc = n && n.vc > 0 ? n.vc : o.vc;
+      must(vc > 0 && o.g50 > 0, 'Для G96 нужны Vc и ограничение G50 S (G50 всегда перед G96)');
+      lines.push('G50 S' + int(o.g50), join('G96', 'S' + int(vc), spin));
+    } else {
+      must(o.rpm > 0, 'Задайте обороты S');
+      lines.push(join('G97', 'S' + int(o.rpm), spin));
+    }
+  }
+  lines.push(s.coolOn || 'M08');
+  void dec;
+  return lines;
+}
+
+// Отвод в точку смены: G28 U0. W0. или G00 X.. Z.. из настроек
+function changePoint(s, dec) {
+  if (s.chgMode !== 'g00') return 'G28 U0. W0.';
+  must(Number.isFinite(Number(s.chgX)) && s.chgX !== null && s.chgX !== '' && Number.isFinite(Number(s.chgZ)) && s.chgZ !== null && s.chgZ !== '', 'Задайте точку смены инструмента X и Z в настройках');
+  return join('G00', word('X', Number(s.chgX), dec), word('Z', Number(s.chgZ), dec));
+}
+
+function buildTF(blocks, o, s) {
+  const dec = s.decimals;
+  const groups = [];
+  let cur = null;
+  for (const b of blocks) {
+    const c = b.meta && b.meta.tool ? toolCode(b.meta.tool) : cur || toolCode(o.tool);
+    if (c !== cur) { groups.push({ code: c, blocks: [] }); cur = c; }
+    groups[groups.length - 1].blocks.push(b);
+  }
+  if (!groups.length) groups.push({ code: toolCode(o.tool), blocks: [] });
+  const off = s.coolOff || 'M09';
+  const parts = [headerBaseTF(o, s.feedMode || 'G99')];
+  groups.forEach((g, i) => {
+    parts.push(toolHead(g.code, o, s, dec), ...g.blocks.map((b) => b.lines));
+    const tail = [off];
+    if (i < groups.length - 1) { tail.push(changePoint(s, dec)); if (s.m01 !== false) tail.push('M01'); }
+    parts.push(tail);
+  });
+  const last = groups[groups.length - 1].code;
+  parts.push([changePoint(s, dec), 'M05', 'T' + pad2(Math.floor(parseInt(last, 10) / 100) || parseInt(last, 10)) + '00', 'M30', '%']);
+  return parts;
+}
+
 export function footerTF() { return ['G28 U0. W0.', 'M05', 'M30', '%']; }
 
 export function headerMF(o, { dec = 3 } = {}) {
@@ -127,9 +190,8 @@ export function buildProgram(blocks, opts, s) {
   const foreign = blocks.filter((b) => b.profile && b.profile !== prof);
   must(!foreign.length, `Блок «${foreign[0] && foreign[0].title}» из другого профиля (${foreign[0] && foreign[0].profile}) — удалите его или переключите профиль`);
   const o = { ...DEFAULT_OPTS[prof], ...opts };
-  const head = prof === 'MF' ? headerMF(o, { dec: s.decimals }) : headerTF(o, { feedMode: s.feedMode, dec: s.decimals });
-  const foot = prof === 'MF' ? footerMF(o) : footerTF(o);
-  return numberProgram([head, ...blocks.map((b) => b.lines), foot], { numbering: !!s.numbering, step: s.numStep || 10 }).flat();
+  const parts = prof === 'MF' ? [headerMF(o, { dec: s.decimals }), ...blocks.map((b) => b.lines), footerMF(o)] : buildTF(blocks, o, s);
+  return numberProgram(parts, { numbering: !!s.numbering, step: s.numStep || 10 }).flat();
 }
 
 export const toFileText = (lines) => lines.join('\r\n') + '\r\n';

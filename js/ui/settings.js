@@ -13,6 +13,7 @@ const toolRow = (t, i) => {
 
 const seg = (k, options, v) => segHtml({ k, options }, { [k]: v });
 const item = (title, sub, control) => `<div class="it"><div class="x"><b>${title}</b><span>${sub}</span></div>${control}</div>`;
+const txtInput = (k, val) => `<input class="inp" data-txt="${k}" value="${esc(val ?? '')}" style="width:70px;text-align:right">`;
 const numInput = (k, val, w = 110) => `<input class="inp" data-num="${k}" inputmode="decimal" value="${esc(val ?? '')}" style="width:${w}px;text-align:right">`;
 
 export function render(root, ctx) {
@@ -47,6 +48,10 @@ export function render(root, ctx) {
       ${item('Номер программы', 'O-номер по умолчанию', numInput('progNo', s.progNo, 90))}
       ${item('Нумерация кадров N', 'Номера контуров G71 не затрагиваются', `<button type="button" class="tg ${s.numbering ? 'on' : ''}" data-tog="numbering">${s.numbering ? 'Вкл' : 'Выкл'}</button>`)}
       ${item('Шаг нумерации', '', numInput('numStep', s.numStep, 80))}
+      ${mf ? '' : item('Точка смены инструмента', 'G28 U0 W0 или G00 X Z (диаметр, Z) — в блоках инструмента и в концовке', seg('chgMode', [['g28', 'G28 U0 W0'], ['g00', 'G00 X Z']], s.chgMode || 'g28'))}
+      ${mf || s.chgMode !== 'g00' ? '' : item('Точка смены X, Z', 'Из паспорта станка; без них программа не соберётся', numInput('chgX', s.chgX ?? '', 70) + ' ' + numInput('chgZ', s.chgZ ?? '', 70))}
+      ${mf ? '' : item('M01 между инструментами', 'Условный останов после отвода', `<button type="button" class="tg ${s.m01 !== false ? 'on' : ''}" data-tog="m01">${s.m01 !== false ? 'Вкл' : 'Выкл'}</button>`)}
+      ${mf ? '' : item('СОЖ включить / выключить', 'По умолчанию M08 / M09 — сверить по паспорту станка', txtInput('coolOn', s.coolOn || 'M08') + ' ' + txtInput('coolOff', s.coolOff || 'M09'))}
       ${item(mf ? 'G28 X0 Y0 в концовке' : 'G28 U0 W0 в шапке', 'Опционально', `<button type="button" class="tg ${s.refTrim ? 'on' : ''}" data-tog="refTrim">${s.refTrim ? 'Вкл' : 'Выкл'}</button>`)}
     </div></section>
     <section>
@@ -101,10 +106,15 @@ export function render(root, ctx) {
       const n = normalizeTool({ t: '1', kr: root.querySelector('#tkr').value, shape: root.querySelector('#tshape').value });
       root.querySelector('#tmsg').textContent = n.aux === null ? 'Задний вспомогательный угол = 180° − κr − угол пластины; заполните κr и форму.' : `Задний вспомогательный угол: ${fmtN(n.aux)}° (180° − κr ${fmtN(n.kr)}° − пластина ${n.ang}°)`;
     }
+    const tx = e.target.dataset && e.target.dataset.txt;
+    if (tx) {
+      const v = e.target.value.trim().toUpperCase();
+      if (/^M\d{1,3}$/.test(v)) { store.setSettings({ [tx]: v }); toast('Сохранено'); } else { toast('M-код вида M08'); e.target.value = s[tx] || ''; }
+    }
     const n = e.target.dataset && e.target.dataset.num;
     if (n) {
       const v = parseNum(e.target.value);
-      store.setSettings({ [n]: Number.isFinite(v) ? v : (['chuckZ', 'rapidX', 'rapidZ', 'turretPos'].includes(n) ? null : s[n]) });
+      store.setSettings({ [n]: Number.isFinite(v) ? v : (['chuckZ', 'rapidX', 'rapidZ', 'turretPos', 'chgX', 'chgZ'].includes(n) ? null : s[n]) });
       toast('Сохранено');
     }
     if (e.target.id === 'imp' && e.target.files[0]) {

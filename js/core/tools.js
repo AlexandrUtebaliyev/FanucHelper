@@ -21,6 +21,13 @@ export function toolPosition(t) {
   return n >= 100 ? Math.floor(n / 100) : n;
 }
 
+// Запись библиотеки по слову T программы: T0101 → инструмент 0101 или 1
+export function findTool(tools, T) {
+  if (!Array.isArray(tools) || T === null || T === undefined || T === '') return null;
+  const n = parseInt(T, 10);
+  return tools.find((x) => [n, Math.floor(n / 100)].includes(parseInt(x.t, 10)) && String(x.t).padStart(4, '0').length) || null;
+}
+
 // Запись библиотеки (строки из формы) → числовая запись с вычисленными полями
 export function normalizeTool(raw) {
   const shape = raw.shape && raw.shape in INSERT_SHAPES ? raw.shape : null;
