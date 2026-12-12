@@ -2,6 +2,7 @@ import { navHtml, topHtml, segHtml, toast } from './kit.js';
 import { esc } from './highlight.js';
 import { parseNum } from '../gcode/format.js';
 import { TOOL_TYPES, INSERT_SHAPES, normalizeTool, validateTool } from '../core/tools.js';
+import { exportBackup, parseBackup, previewOf, applyBackup, backupFileName, reminder } from '../data/backup.js';
 import * as store from '../store.js';
 
 const fmtN = (n) => (Math.round(n * 100) / 100).toString();
@@ -18,6 +19,7 @@ const numInput = (k, val, w = 110) => `<input class="inp" data-num="${k}" inputm
 
 export function render(root, ctx) {
   const s = store.getSettings();
+  const bkRem = reminder(store.load('lastBackup', null));
   const mf = s.profile === 'MF';
   root.innerHTML = `${topHtml('Настройки', mf ? '0i-MF' : `0i-TF · ${s.gsys}`, 'gray')}
   <div class="page" style="gap:18px">
@@ -59,14 +61,25 @@ export function render(root, ctx) {
       </div><div id="tmsg" style="font-size:12px;color:#9AA4B1;margin-top:8px">Задний вспомогательный угол считается сам: 180° − κr − угол пластины.</div>
       <button type="button" class="btn sm" id="addtool" style="margin-top:10px;width:100%">+ Добавить инструмент</button></div>
     </section>
-    <section><h2 class="h2">Резервная копия</h2><div class="btns">
-      <button class="btn sm" type="button" id="exp">Экспорт .json</button>
-      <label class="btn sm" style="cursor:pointer">Импорт .json<input type="file" id="imp" accept=".json,application/json" hidden></label></div></section>
+    <section><h2 class="h2">Резервная копия</h2>
+      <div class="note ${bkRem.warn ? 'warn' : 'info'}" style="margin-bottom:8px"><b>${esc(bkRem.text)}</b>${bkRem.warn ? ' Сохраните файл: настройки, паспорт, библиотека инструментов, избранное и история хранятся только на этом устройстве.' : ''}</div>
+      <div class="btns"><button class="btn sm" type="button" id="exp">Экспорт .json</button>
+      <label class="btn sm" style="cursor:pointer">Импорт .json<input type="file" id="imp" accept=".json,application/json" hidden></label></div>
+      <div id="bk" style="margin-top:10px"></div></section>
     <p style="margin:0;font-size:12px;line-height:1.5;color:#9AA4B1">Настройки и библиотека хранятся на этом устройстве.</p>
   </div>${navHtml('#/settings')}`;
   const redo = () => ctx.rerender();
+  const storage = { read: (k, d) => store.load(k, d), write: (k, v) => store.save(k, v) };
+  let pending = null;
+  const drawBk = () => {
+    const el = root.querySelector('#bk');
+    if (!el) return;
+    if (!pending) { el.innerHTML = ''; return; }
+    const p = previewOf(pending.data);
+    el.innerHTML = `<div class="card pad"><b>${esc(pending.name)}</b><div style="font-size:13px;color:#C7CED8;margin:6px 0">Схема ${pending.fromVersion}${pending.fromVersion < 2 ? ' (старый формат, будет преобразован)' : ''}. Настроек: ${p.settings}, инструментов: ${p.tools}, избранного: ${p.favs}, записей истории: ${p.recent}.</div><div class="btns"><button class="btn sm pri" type="button" data-bk="replace">Заменить</button><button class="btn sm" type="button" data-bk="add">Добавить</button><button class="btn sm" type="button" data-bk="cancel">Отмена</button></div><div style="font-size:12px;color:#9AA4B1;margin-top:6px">«Заменить» — данные файла вместо текущих; «Добавить» — текущие остаются, недостающие инструменты, избранное и история добавляются.</div></div>`;
+  };
   root.onclick = (e) => {
-    const b = e.target.closest('[data-seg],[data-tog],[data-deltool],#addtool,#exp');
+    const b = e.target.closest('[data-seg],[data-tog],[data-deltool],[data-bk],#addtool,#exp');
     if (!b) return;
     if (b.dataset.seg) {
       const k = b.dataset.seg;
@@ -83,12 +96,22 @@ export function render(root, ctx) {
       store.setSettings({ tools: [...s.tools, rec] });
       redo();
     } else if (b.id === 'exp') {
-      const data = {};
-      try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith('fh.')) data[k] = localStorage.getItem(k); } } catch { /* нет доступа */ }
+      const now = new Date();
       const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }));
-      a.download = 'fanuc-helper-backup.json';
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(exportBackup(storage.read, now), null, 1)], { type: 'application/json' }));
+      a.download = backupFileName(now);
       a.click();
+      store.save('lastBackup', now.toISOString());
+      toast('Файл ' + a.download);
+      redo();
+    } else if (b.dataset.bk) {
+      if (b.dataset.bk === 'cancel') { pending = null; drawBk(); return; }
+      if (!pending) return;
+      if (b.dataset.bk === 'replace' && !window.confirm('Заменить текущие настройки, библиотеку, избранное и историю данными из файла?')) return;
+      applyBackup(pending.data, b.dataset.bk, storage);
+      pending = null;
+      toast('Данные из файла применены');
+      redo();
     }
   };
   root.onchange = async (e) => {
@@ -108,12 +131,10 @@ export function render(root, ctx) {
       toast('Сохранено');
     }
     if (e.target.id === 'imp' && e.target.files[0]) {
-      try {
-        const data = JSON.parse(await e.target.files[0].text());
-        for (const [k, val] of Object.entries(data)) if (k.startsWith('fh.')) localStorage.setItem(k, val);
-        toast('Импортировано');
-        redo();
-      } catch { toast('Файл не подходит'); }
+      const r = parseBackup(await e.target.files[0].text());
+      if (!r.ok) { pending = null; drawBk(); root.querySelector('#bk').innerHTML = `<div class="note bad"><b>${esc(r.error)}</b> Текущие данные не изменены.</div>`; return; }
+      pending = { ...r, name: e.target.files[0].name };
+      drawBk();
     }
   };
 }

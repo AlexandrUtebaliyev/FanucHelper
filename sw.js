@@ -1,5 +1,5 @@
 // Service Worker: кэш всех файлов приложения, работа офлайн. Список ASSETS обновляется скриптом tools\\sw-list.js
-const CACHE = 'fh-vmxkh2yn8';
+const CACHE = 'fh-vmxkhribg';
 const ASSETS = [
   './',
   './css/app.css',
@@ -31,6 +31,7 @@ const ASSETS = [
   './js/core/thread.js',
   './js/core/tolerance.js',
   './js/core/tools.js',
+  './js/data/backup.js',
   './js/data/iso286.js',
   './js/data/macros.js',
   './js/data/threads.js',
