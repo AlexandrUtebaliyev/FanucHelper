@@ -92,11 +92,11 @@ test('G75: опасные параметры не выводятся', () => {
   assert.throws(() => g75Lines({ ...o, relief: 0.2 }), /сверить/);
   assert.throws(() => g75Lines({ ...o, gsys: 'B' }), /систем/i);
 });
-test('G74: заборный конус 0.3·D, Q в микронах, обороты из Vc', () => {
+test('G74: Z = −глубина (п. 14.4), Q в микронах, обороты из Vc', () => {
   const l = g74Lines({ gsys: 'A', D: 10, depth: 30, peck: 5, e: 1, f: 0.1, vc: 40 });
   assert.equal(l[0], 'G97 S1273 M03');
   assert.ok(l.includes('G74 R1.'));
-  assert.ok(l.includes('G74 Z-33. Q5000 F0.1'));
+  assert.ok(l.includes('G74 Z-30. Q5000 F0.1'));
   assert.ok(!l.some((x) => /\bP\d/.test(x)), 'при сверлении по оси P не нужен');
 });
 test('экраны «Канавка» и «Сверление» отдают код', () => {

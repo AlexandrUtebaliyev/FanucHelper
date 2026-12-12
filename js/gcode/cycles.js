@@ -149,8 +149,7 @@ export function g74Lines(o) {
   if (!(D > 0) || !(depth > 0)) throw new Error('Задайте Ø сверла и глубину');
   if (!(peck > 0)) throw new Error('Задайте клевок Δk больше 0');
   if (!(f > 0)) throw new Error('Задайте подачу F');
-  const tip = 0.3 * D; // заборный конус сверла 118°
-  const zEnd = -(depth + tip);
+  const zEnd = -depth; // п. 14.4: глубина — до кончика сверла; заборный конус 0.3·D (118°) только подсказкой на экране
   const S = rpm > 0 ? rpm : vc > 0 ? Math.round((1000 * vc) / (Math.PI * D)) : 0;
   if (!(S > 0)) throw new Error('Задайте обороты или Vc');
   return [
